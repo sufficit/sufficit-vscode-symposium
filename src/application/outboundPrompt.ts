@@ -1,6 +1,7 @@
 /** Application-owned outbound prompt policy. */
 import { LOCAL_MCP_READ_SESSION_TOOL } from "../adapters/localMcp/endpoint";
 import { mimeTypeFor } from "../adapters/parse";
+import { LOCAL_FILE_LINKS_PREAMBLE } from "./localFileLinksPreamble";
 
 export interface OutboundPromptState {
     policyInjected: boolean;
@@ -315,6 +316,7 @@ export function buildOutboundPrompt(options: BuildOutboundPromptOptions): {
         state.policyInjected = true;
     }
     prefixes.push(WORKSPACE_MUTATION_PREAMBLE);
+    prefixes.push(LOCAL_FILE_LINKS_PREAMBLE);
     // Plan/tracking discipline: injected UNCONDITIONALLY (every backend) so the
     // agent plans up front and keeps the next step visible — never again lost
     // mid-conversation. Fence mode is covered by `todoInjection` below, so skip
