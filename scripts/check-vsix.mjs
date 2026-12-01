@@ -133,7 +133,10 @@ const budgets = new Map([
     // Codex audio history recovery measures 954894 bytes in the extension
     // and 339177 bytes in the webview. The 1 MiB archive cap is unchanged.
     // Same-session recovery adds the confirmed revert and controller rehydration.
-    ["extension/out/extension.js", 937 * 1024],
+    // Remote Access postMessage rendering and stale chat surface disposal
+    // measure 959794 bytes (937.30 KiB). Keep a bounded 938 KiB host budget;
+    // archive cap unchanged.
+    ["extension/out/extension.js", 938 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
     ["extension/out/ui/webview.bundle.js", 333 * 1024],
     ["extension/out/ui/webview.css", 120 * 1024],
