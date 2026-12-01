@@ -33,6 +33,8 @@ export class RemoteAccessPanel {
         vpnConnected: false,
     };
     private bridge: RemoteBridge;
+    private ready = false;
+    private lastBody = "";
 
     static async show(context: vscode.ExtensionContext, bridge: RemoteBridge): Promise<void> {
         if (RemoteAccessPanel.current) {
@@ -51,9 +53,17 @@ export class RemoteAccessPanel {
             vscode.ViewColumn.Active,
             { enableScripts: true },
         );
+        // The document is assigned exactly once. Re-assigning `webview.html`
+        // tears down and recreates the iframe, which races with VS Code's
+        // webview service worker registration ("Could not register service
+        // worker: InvalidStateError"). Later updates go through postMessage.
+        this.panel.webview.html = this.renderShell();
         this.panel.webview.onDidReceiveMessage(
             async (m) => {
-                if (m?.type === "refresh") {
+                if (m?.type === "ready") {
+                    this.ready = true;
+                    this.flush();
+                } else if (m?.type === "refresh") {
                     await this.refresh();
                 } else if (m?.type === "upnp") {
                     await this.tryUpnp();
@@ -81,10 +91,22 @@ export class RemoteAccessPanel {
         });
     }
 
+    /** Stores the latest body and pushes it to the webview once it is ready. */
+    private render(body: string): void {
+        this.lastBody = body;
+        this.flush();
+    }
+
+    private flush(): void {
+        if (this.ready) {
+            void this.panel.webview.postMessage({ type: "render", html: this.lastBody });
+        }
+    }
+
     private async refresh(): Promise<void> {
         const conn = this.bridge.getConnection();
         if (!conn) {
-            this.panel.webview.html = this.renderEmpty();
+            this.render(this.renderEmpty());
             return;
         }
         const port = new URL(conn.url).port || "47600";
@@ -93,7 +115,7 @@ export class RemoteAccessPanel {
         this.state.addresses = addresses;
         this.state.vpnHostname = vpnHostname;
         this.state.vpnConnected = !!vpnHostname;
-        this.panel.webview.html = this.renderHtml(conn);
+        this.render(this.renderHtml(conn));
     }
 
     private async getTailscaleHostname(): Promise<string | undefined> {
@@ -106,7 +128,7 @@ export class RemoteAccessPanel {
 
     private async tryUpnp(): Promise<void> {
         this.state.upnpBusy = true;
-        this.panel.webview.html = this.renderHtml(this.bridge.getConnection()!);
+        this.render(this.renderHtml(this.bridge.getConnection()!));
         const port = Number(new URL(this.bridge.getConnection()!.url).port || "47600");
         const lanIp = this.state.addresses.find((a) => a.source === "lan")?.address ?? "0.0.0.0";
         const device = await discoverUpnpGateway(5000);
@@ -115,7 +137,7 @@ export class RemoteAccessPanel {
                 "UPnP: no router found. The router may not support UPnP, or it may be disabled.",
             );
             this.state.upnpBusy = false;
-            this.panel.webview.html = this.renderHtml(this.bridge.getConnection()!);
+            this.render(this.renderHtml(this.bridge.getConnection()!));
             return;
         }
         const mapping = await addPortMapping(device, lanIp, port);
@@ -128,7 +150,7 @@ export class RemoteAccessPanel {
         } else {
             vscode.window.showWarningMessage("UPnP: failed to open port. Check router settings.");
         }
-        this.panel.webview.html = this.renderHtml(this.bridge.getConnection()!);
+        this.render(this.renderHtml(this.bridge.getConnection()!));
     }
 
     private isBindAll(): boolean {
@@ -154,11 +176,61 @@ export class RemoteAccessPanel {
         await this.refresh();
     }
 
+    /** Static document, assigned once; content is swapped in via postMessage. */
+    private renderShell(): string {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+                * { box-sizing: border-box; }
+                body { font-family: var(--vscode-font-family, sans-serif); background: var(--vscode-editor-background, #1e1e2e); color: var(--vscode-foreground, #ccc); margin: 0; padding: 16px; }
+                h2 { margin: 0 0 12px; font-size: 16px; }
+                .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+                .card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 12px; min-width: 200px; max-width: 260px; }
+                .cardHead { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; }
+                .badge { font-size: 16px; }
+                .label { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .tag { font-size: 9px; padding: 2px 6px; border-radius: 4px; background: rgba(74,222,128,0.2); color: #4ade80; }
+                .tag.dim { background: rgba(148,163,184,0.15); color: #94a3b8; }
+                .qr { display: flex; justify-content: center; margin: 4px 0; }
+                .qr svg { width: 130px; height: 130px; }
+                .urlRow { display: flex; gap: 4px; align-items: center; }
+                .url { font-size: 10px; font-family: monospace; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; }
+                .copy, .btn { background: rgba(124,58,237,0.2); border: 1px solid rgba(124,58,237,0.4); color: #c4b5fd; border-radius: 4px; padding: 4px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+                .copy:hover, .btn:hover { background: rgba(124,58,237,0.35); }
+                .copy:active, .btn:active { transform: scale(0.95); }
+                .status { margin: 4px 0; padding: 6px 10px; border-radius: 6px; font-size: 12px; }
+                .status.ok { background: rgba(74,222,128,0.1); color: #4ade80; }
+                .status.warn { background: rgba(251,191,36,0.1); color: #fbbf24; }
+                .actions { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+                .section { margin-bottom: 16px; }
+                .sectionTitle { font-size: 13px; font-weight: 600; margin-bottom: 6px; opacity: 0.8; }
+            </style></head>
+            <body>
+                <div id="root"></div>
+                <script>
+                    const vscode = acquireVsCodeApi();
+                    const root = document.getElementById("root");
+                    root.addEventListener("click", (e) => {
+                        const el = e.target instanceof Element ? e.target.closest("button") : null;
+                        if (!el) { return; }
+                        if (el.id === "refreshBtn") { vscode.postMessage({ type: "refresh" }); }
+                        else if (el.id === "bindBtn") { vscode.postMessage({ type: "bind-all" }); }
+                        else if (el.id === "upnpBtn") { vscode.postMessage({ type: "upnp" }); }
+                        else if (el.classList.contains("copy")) {
+                            vscode.postMessage({ type: "copy", url: el.getAttribute("data-url") });
+                        }
+                    });
+                    window.addEventListener("message", (e) => {
+                        if (e.data && e.data.type === "render") { root.innerHTML = e.data.html; }
+                    });
+                    vscode.postMessage({ type: "ready" });
+                </script>
+            </body></html>`;
+    }
+
     private renderEmpty(): string {
-        return `<body style="font-family:sans-serif;padding:24px;color:#ccc;background:#1e1e2e">
-            <h2>Remote Access</h2>
-            <p>Bridge is not running yet. Click the QR button in the chat header to enable it.</p>
-        </body>`;
+        return `<h2>Remote Access</h2>
+            <p>Bridge is not running yet. Click the QR button in the chat header to enable it.</p>`;
     }
 
     private renderHtml(conn: { url: string; token: string; https: boolean }): string {
@@ -232,35 +304,8 @@ export class RemoteAccessPanel {
               ? `<div class="status ok">✓ UPnP: port ${this.state.upnpMapping.externalPort} on ${this.state.upnpMapping.externalIp}</div>`
               : '<button class="btn" id="upnpBtn">Open port via UPnP</button>';
 
-        return `<html><head><meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <style>
-                * { box-sizing: border-box; }
-                body { font-family: var(--vscode-font-family, sans-serif); background: var(--vscode-editor-background, #1e1e2e); color: var(--vscode-foreground, #ccc); margin: 0; padding: 16px; }
-                h2 { margin: 0 0 12px; font-size: 16px; }
-                .grid { display: flex; flex-wrap: wrap; gap: 12px; }
-                .card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 12px; min-width: 200px; max-width: 260px; }
-                .cardHead { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; }
-                .badge { font-size: 16px; }
-                .label { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-                .tag { font-size: 9px; padding: 2px 6px; border-radius: 4px; background: rgba(74,222,128,0.2); color: #4ade80; }
-                .tag.dim { background: rgba(148,163,184,0.15); color: #94a3b8; }
-                .qr { display: flex; justify-content: center; margin: 4px 0; }
-                .qr svg { width: 130px; height: 130px; }
-                .urlRow { display: flex; gap: 4px; align-items: center; }
-                .url { font-size: 10px; font-family: monospace; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; }
-                .copy, .btn { background: rgba(124,58,237,0.2); border: 1px solid rgba(124,58,237,0.4); color: #c4b5fd; border-radius: 4px; padding: 4px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-                .copy:hover, .btn:hover { background: rgba(124,58,237,0.35); }
-                .copy:active, .btn:active { transform: scale(0.95); }
-                .status { margin: 4px 0; padding: 6px 10px; border-radius: 6px; font-size: 12px; }
-                .status.ok { background: rgba(74,222,128,0.1); color: #4ade80; }
-                .status.warn { background: rgba(251,191,36,0.1); color: #fbbf24; }
-                .actions { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
-                .section { margin-bottom: 16px; }
-                .sectionTitle { font-size: 13px; font-weight: 600; margin-bottom: 6px; opacity: 0.8; }
-            </style></head>
-            <body>
-                <h2>🔗 Remote Access</h2>
+        return `
+            <h2>🔗 Remote Access</h2>
 
                 <div class="section">
                     <div class="sectionTitle">Network Status</div>
@@ -275,16 +320,7 @@ export class RemoteAccessPanel {
                     ${urlCards ? `<div class="grid">${urlCards}</div>` : '<p style="opacity:0.6">No addresses discovered. Click Refresh.</p>'}
                 </div>
 
-                <script>
-                    const vscode = acquireVsCodeApi();
-                    document.getElementById("refreshBtn")?.addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
-                    document.getElementById("bindBtn")?.addEventListener("click", () => vscode.postMessage({ type: "bind-all" }));
-                    document.getElementById("upnpBtn")?.addEventListener("click", () => vscode.postMessage({ type: "upnp" }));
-                    document.querySelectorAll(".copy").forEach(btn => {
-                        btn.addEventListener("click", () => vscode.postMessage({ type: "copy", url: btn.getAttribute("data-url") }));
-                    });
-                </script>
-            </body></html>`;
+                `;
     }
 }
 

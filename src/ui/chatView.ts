@@ -37,6 +37,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
 
     resolveWebviewView(webviewView: vscode.WebviewView): void {
+        // VS Code may resolve the view again (e.g. after a reload); release the
+        // previous surface first so listeners and timers are not orphaned.
+        this.surface?.dispose();
+        this.surface = undefined;
         this.view = webviewView;
         this.surface = new ChatSurface(
             webviewView.webview,
@@ -50,6 +54,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             () => vscode.commands.executeCommand(`${ChatViewProvider.viewId}.focus`),
         );
         webviewView.onDidDispose(() => {
+            // Ignore a stale view disposed after a newer one replaced it.
+            if (this.view !== webviewView) {
+                return;
+            }
             this.surface?.dispose();
             this.surface = undefined;
             this.view = undefined;
