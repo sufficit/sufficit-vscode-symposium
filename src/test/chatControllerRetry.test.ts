@@ -2,16 +2,24 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import { httpFailureEvent } from "../adapters/openai/turnPreflight";
+import { appendUserTurn } from "../adapters/openai/sessionSend";
+import { TurnInjectionQueue } from "../adapters/openai/turnInjection";
+import { TurnRunner } from "../adapters/openai/turnRunner";
 import { createRunnerDeps } from "./openaiRunnerFixture";
 import type { AgentAdapter, AgentEvent } from "../adapters/types";
 import { ChatController } from "../application/chatController";
 import type { ApplicationPorts } from "../application/ports";
 
-function harness(limit = 3) {
+function harness(limit = 3, afterToolActivity = true) {
     const session = new EventEmitter();
-    const sends: unknown[][] = [];
+    type SendArgs = Parameters<ReturnType<AgentAdapter["start"]>["send"]>;
+    const sends: SendArgs[] = [];
+    let onSend: ((...args: SendArgs) => void) | undefined;
     Object.assign(session, {
-        send: (...args: unknown[]) => sends.push(args),
+        send: (...args: SendArgs) => {
+            sends.push(args);
+            onSend?.(...args);
+        },
         cancel: () => undefined,
         dispose: () => undefined,
     });
@@ -28,8 +36,11 @@ function harness(limit = 3) {
         {
             configuration: {
                 language: "en",
-                get: (_section: string, key: string, fallback: unknown) =>
-                    key === "transientRetryLimit" ? limit : fallback,
+                get: (_section: string, key: string, fallback: unknown) => {
+                    if (key === "transientRetryLimit") return limit;
+                    if (key === "transientRetryAfterToolActivity") return afterToolActivity;
+                    return fallback;
+                },
             },
             ids: { create: () => "request-1" },
             clock: {
@@ -49,6 +60,7 @@ function harness(limit = 3) {
         sends,
         timers,
         emitted,
+        onSend: (listener: (...args: SendArgs) => void) => (onSend = listener),
         event: (event: AgentEvent) => session.emit("event", event),
         async send() {
             controller.client.sendMessage(
@@ -202,3 +214,115 @@ test("HTTP 503 update after a completed tool schedules automatic continuation", 
     assert.equal(h.sends[1][3], "intent-1");
     assert.equal(h.controller.transcriptMessages().filter((m) => m.role === "user").length, 1);
 });
+
+const overloadMessage =
+    "responses failed: All AI backends exhausted for chat with model 'test-model'. " +
+    "Attempt chain: #1 type='codex' failure='http_error' " +
+    "error='OpenAI Codex stream error (server_is_overloaded): Our servers are currently overloaded. Please try again later.'";
+
+function responsesStream(...items: object[]): Response {
+    return new Response(items.map((item) => `data: ${JSON.stringify(item)}\n\n`).join(""), {
+        headers: { "content-type": "text/event-stream" },
+    });
+}
+
+const wrappedOverload = { code: "ai_backends_exhausted", message: overloadMessage };
+const overloadCases = [
+    { label: "gateway-wrapped overload", error: wrappedOverload, retry: true },
+    {
+        label: "structured overload code",
+        error: { code: "server_is_overloaded", message: "Provider error" },
+        retry: true,
+    },
+    { label: "retry after tools disabled", error: wrappedOverload, afterTools: false },
+    {
+        label: "permanent failure",
+        error: { code: "invalid_request_error", message: "Model not found" },
+    },
+    { label: "overload after partial reply", error: wrappedOverload, partial: true },
+    { label: "overload after a mid-turn steer", error: wrappedOverload, steered: true },
+    { label: "user stopped the request", error: wrappedOverload, stopped: true },
+];
+
+for (const scenario of overloadCases) {
+    test(`Responses SSE after a completed tool handles ${scenario.label}`, async (t) => {
+        const h = harness(3, scenario.afterTools);
+        t.after(() => h.controller.dispose());
+        const injections = new TurnInjectionQueue();
+        const deps = createRunnerDeps((event) => {
+            h.event(event);
+            if (scenario.steered && event.kind === "tool-end") {
+                assert.ok(injections.offer({ text: "Change the objective" }));
+            }
+        });
+        deps.cfg.api = "responses";
+        deps.injections = injections;
+        const messages = deps.getMessages();
+        messages.length = 0;
+        const runner = new TurnRunner(deps);
+        const bodies: string[] = [];
+        t.mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => {
+            bodies.push(String(init.body));
+            if (bodies.length === 1) {
+                return Promise.resolve(
+                    responsesStream({
+                        type: "response.output_item.added",
+                        item: {
+                            type: "function_call",
+                            call_id: "saved",
+                            name: "read_file",
+                            arguments: JSON.stringify({ path: "package.json" }),
+                        },
+                    }),
+                );
+            }
+            if (bodies.length === 2) {
+                if (scenario.stopped) runner.cancel();
+                const items = scenario.partial
+                    ? [{ type: "response.output_text.delta", delta: "Partial answer" }]
+                    : [];
+                return Promise.resolve(
+                    responsesStream(...items, { type: "error", error: scenario.error }),
+                );
+            }
+            return Promise.resolve(
+                responsesStream({ type: "response.output_text.delta", delta: "Done" }),
+            );
+        });
+
+        let running: Promise<void> | undefined;
+        h.onSend((text, images, preamble, intentId, retryOf) => {
+            appendUserTurn(
+                { cfg: deps.cfg, sessionId: deps.sessionId, messages, turnSeq: 0, led: deps.led },
+                { text, images, preamble, intentId, retry: retryOf !== undefined },
+            );
+            running = runner.run();
+        });
+
+        await h.send();
+        await running;
+        assert.equal(bodies.length, 2);
+        if (scenario.steered) assert.match(bodies[1], /Change the objective/);
+        assert.equal(h.timers.size, scenario.retry ? 1 : 0);
+        if (!scenario.retry) {
+            assert.equal(
+                h.emitted.some(({ event }) => event?.kind === "error"),
+                !scenario.stopped,
+            );
+            return;
+        }
+
+        assert.equal(
+            h.emitted.some(({ event }) => event?.kind === "error"),
+            false,
+        );
+        await h.retry();
+        await running;
+        assert.equal(bodies.length, 3);
+        assert.equal(bodies[1], bodies[2]);
+        assert.equal(messages.filter((message) => message.role === "user").length, 1);
+        assert.equal(messages.filter((message) => message.role === "tool").length, 1);
+        assert.equal(h.emitted.filter(({ event }) => event?.kind === "tool-start").length, 1);
+        assert.ok(h.emitted.some(({ event }) => event?.kind === "text" && event.text === "Done"));
+    });
+}

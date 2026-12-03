@@ -37,12 +37,14 @@ export async function readTurnStream(args: {
     responses: boolean;
     requestStartedAt: number;
     responseStartedAt: number;
-    safeToRetry: boolean;
+    toolActivityStarted: boolean;
+    steered: boolean;
+    signal: AbortSignal;
     wait: ReturnType<typeof startStreamWaitNotice>;
 }): Promise<Awaited<ReturnType<typeof consumeStream>> & { providerError: boolean }> {
     const { deps, model, effort, requestStartedAt, responseStartedAt } = args;
     const wait = args.wait;
-    let providerError = false;
+    let failure: { message: string; retryable: boolean } | undefined;
     try {
         const result = await consumeStream(
             args.stream,
@@ -67,20 +69,22 @@ export async function readTurnStream(args: {
                 },
                 onError: (message, details) => {
                     wait.progress();
-                    providerError = true;
+                    const overloaded =
+                        details?.code === "server_is_overloaded" ||
+                        /\bserver_is_overloaded\b/i.test(message);
                     const transient =
                         isTransientErrorMessage(message) ||
                         details?.type === "server_error" ||
                         details?.type === "rate_limit_error" ||
                         details?.code === "ai_backends_exhausted" ||
                         details?.code === "request_timeout";
-                    deps.emit({
-                        kind: "error",
-                        message: args.safeToRetry
-                            ? message
-                            : `${message} Completed tool results are saved; send Continue to resume safely.`,
-                        retryable: args.safeToRetry && transient,
-                    });
+                    // The gateway can report overload while requesting the next hop with tool results.
+                    failure = {
+                        message: args.toolActivityStarted
+                            ? `${message} Completed tool results are saved; send Continue to resume safely.`
+                            : message,
+                        retryable: overloaded || (!args.toolActivityStarted && transient),
+                    };
                 },
                 onStatusNotice: (notice) => {
                     wait.progress();
@@ -88,7 +92,16 @@ export async function readTurnStream(args: {
                 },
             },
         );
-        return { ...result, providerError };
+        if (failure && !args.signal.aborted && result.interruption?.kind !== "cancelled") {
+            // The controller still holds the original request after an in-place steer.
+            const afterToolsCanRetry = !args.steered && !result.text.trim();
+            deps.emit({
+                kind: "error",
+                message: failure.message,
+                retryable: failure.retryable && (!args.toolActivityStarted || afterToolsCanRetry),
+            });
+        }
+        return { ...result, providerError: !!failure };
     } finally {
         wait.stop();
     }

@@ -1,5 +1,4 @@
 import { selectRequestHistory } from "./contextPolicy";
-import { ChatMessage } from "./types";
 import { isTransientErrorMessage } from "../transientError";
 import * as ledger from "../../ledger";
 import { toResponsesInput } from "./transform";
@@ -79,7 +78,6 @@ export class TurnRunner {
         const url = base + (responses ? "/responses" : "/chat/completions");
         const effort = this.d.options.reasoning;
         const compression = new TurnCompression(this.d);
-        const requestMessages = (): ChatMessage[] => compression.apply(messages);
         try {
             // Keep network-backed access preparation inside this retryable boundary.
             const access = await prepareTurnAccess(this.d, responses);
@@ -103,6 +101,7 @@ export class TurnRunner {
             const noProgressStop = Math.max(0, this.d.cfg.noProgressStop ?? 0);
             let noTextHops = 0;
             let toolActivityStarted = false;
+            let steered = false;
             let completionRecoveryUsed = false;
             let historyLimit = this.d.cfg.maxHistoryMessages ?? 40;
             for (let hop = 0; hop < maxHops; hop++) {
@@ -110,9 +109,9 @@ export class TurnRunner {
                     hitCap = false;
                     break;
                 }
-                applyInjectedMessages(this.d, messages, logicalTurnId);
+                steered = applyInjectedMessages(this.d, messages, logicalTurnId) > 0 || steered;
                 this.abort = new AbortController();
-                const current = requestMessages();
+                const current = compression.apply(messages);
                 const windowed = selectRequestHistory(
                     current,
                     messages.length,
@@ -234,7 +233,9 @@ export class TurnRunner {
                         responses,
                         requestStartedAt,
                         responseStartedAt,
-                        safeToRetry: !toolActivityStarted,
+                        toolActivityStarted,
+                        steered,
+                        signal,
                         wait,
                     });
                 } finally {
@@ -245,10 +246,6 @@ export class TurnRunner {
                 if (usage) {
                     emitTurnUsage(this.d, usage);
                 }
-                if (interruption?.kind === "transport" && !this.cancelled) {
-                    this.d.emit(transportInterruptionNotice(interruption.message));
-                }
-
                 if (providerError) {
                     if (text.trim()) {
                         messages.push({ role: "assistant", content: text, model: m });
@@ -256,6 +253,9 @@ export class TurnRunner {
                     }
                     hitCap = false;
                     break;
+                }
+                if (interruption?.kind === "transport" && !this.cancelled) {
+                    this.d.emit(transportInterruptionNotice(interruption.message));
                 }
 
                 await this.d.maybeAutoCompact();
