@@ -162,5 +162,7 @@ export interface PersistedWebviewState {
     autonomy?: string;
     sendMode?: string;
     todoDismissals?: Record<string, string[]>;
+    /** Session id → problem signature the user dismissed (sessionHealth.ts). */
+    sessionHealthDismissed?: Record<string, string>;
     [key: string]: unknown;
 }

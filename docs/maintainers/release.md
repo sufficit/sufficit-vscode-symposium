@@ -5,9 +5,12 @@ O workflow **Publish VS Code Extension** publica
 VSX. Ele também anexa o VSIX ao GitHub Release.
 
 A integração das alterações acontece na `main`. Para publicar uma versão,
-avance `develop` até o commit da release e crie uma tag anotada nesse commit.
-O workflow verifica se a tag está na história de `origin/develop` e
+crie uma tag anotada no commit da release já enviado à `main`. O workflow
+verifica se a tag está na história de `origin/main` ou de `origin/develop` e
 corresponde à versão do pacote.
+
+Quando o **Build VSIX** falha num push à `main`, o workflow abre (ou comenta)
+a issue "Build VSIX failing on main" e a fecha no próximo build verde.
 
 ## Preparar a versão
 
@@ -41,13 +44,16 @@ corresponde à versão do pacote.
 
 1. Revise e inclua apenas os arquivos da release. Faça o commit e envie-o à
    `main`.
-2. Avance `develop` até o mesmo commit. O push sem `--force` rejeita
-   divergências. Se houver divergência, resolva a integração antes de criar
-   a tag.
 
    ```bash
    release_commit=$(git rev-parse HEAD)
    git push origin "${release_commit}:refs/heads/main"
+   ```
+
+2. Opcional: avance `develop` até o mesmo commit para manter as duas branches
+   alinhadas. O push sem `--force` rejeita divergências.
+
+   ```bash
    git push origin "${release_commit}:refs/heads/develop"
    ```
 

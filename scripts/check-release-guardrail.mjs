@@ -58,15 +58,21 @@ if (versionMatch) {
     }
 }
 
+// Releases are cut from main (the default flow since 2026-12) or develop; a tag must point at a
+// commit already published on one of them.
+const RELEASE_BRANCHES = ["main", "develop"];
 if (process.env.RELEASE_GUARDRAIL_REQUIRE_DEVELOP === "1") {
     const branch = git(["branch", "--show-current"]);
-    if (branch && branch !== "develop") {
-        failures.push(`release must be prepared from develop, not ${branch}`);
+    if (branch && !RELEASE_BRANCHES.includes(branch)) {
+        failures.push(`release must be prepared from main or develop, not ${branch}`);
     } else if (!branch) {
         const head = git(["rev-parse", "HEAD"]);
-        const develop = git(["rev-parse", "origin/develop"], true);
-        if (!develop || !gitSucceeds(["merge-base", "--is-ancestor", head, develop])) {
-            failures.push("detached release commit must already be published on origin/develop");
+        const published = RELEASE_BRANCHES.some((name) => {
+            const tip = git(["rev-parse", `origin/${name}`], true);
+            return tip && gitSucceeds(["merge-base", "--is-ancestor", head, tip]);
+        });
+        if (!published) {
+            failures.push("detached release commit must already be published on origin/main or origin/develop");
         }
     }
 }

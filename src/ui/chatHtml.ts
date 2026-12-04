@@ -58,6 +58,7 @@ export function chatBodyMarkup(version?: string): string {
                 <svg viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 1H2a1 1 0 0 0-1 1v4.5a1 1 0 0 0 1 1h4.5a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1Zm0 1v4.5H2V2h4.5ZM4 3.5h.5v.5H4v-.5ZM14 1H9.5a1 1 0 0 0-1 1v4.5a1 1 0 0 0 1 1H14a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1Zm0 1v4.5H9.5V2H14Zm-2 1.5h.5v.5H12v-.5ZM6.5 8.5H2a1 1 0 0 0-1 1V14a1 1 0 0 0 1 1h4.5a1 1 0 0 0 1-1V9.5a1 1 0 0 0-1-1Zm0 1V14H2V9.5h4.5ZM4 11h.5v.5H4V11ZM9 8.5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0v-6Zm5.5 0a.5.5 0 0 0-1 0V11H12a.5.5 0 0 0 0 1h1.5v3a.5.5 0 0 0 1 0v-6.5Z"/></svg>
             </button>
         </div>
+        <div id="sessionHealth" data-zone="session-health" role="status" aria-live="polite" style="display:none"></div>
         <div id="logWrap" data-zone="chat">
             <div id="log" data-zone="chat-log"><div id="logBody"></div></div>
             <div id="emptyState" data-zone="empty-state">

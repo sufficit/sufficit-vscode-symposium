@@ -9,6 +9,15 @@
 type Dict = Record<string, string>;
 
 const EN: Dict = {
+    "health.title": "This session is having trouble",
+    "health.guardrail": "{n} stop(s) for repeating the same tool call",
+    "health.missingArgs": "{n} tool call(s) arrived without required arguments",
+    "health.toolErrors": "{n} tool error(s)",
+    "health.hint":
+        "Copy the diagnostic and paste it into another session to start the investigation.",
+    "health.copy": "Copy diagnostic",
+    "health.copied": "Copied — paste it into another session",
+    "health.dismiss": "Dismiss",
     "sessions.search.placeholder": "Search sessions…",
     "sessions.search.aria": "Search sessions",
     "sessions.loading": "Loading sessions…",
@@ -136,6 +145,14 @@ const EN: Dict = {
 };
 
 const PT_BR: Dict = {
+    "health.title": "Esta sessão está com problemas",
+    "health.guardrail": "{n} parada(s) por repetir a mesma chamada de ferramenta",
+    "health.missingArgs": "{n} chamada(s) de ferramenta chegaram sem argumentos obrigatórios",
+    "health.toolErrors": "{n} erro(s) de ferramenta",
+    "health.hint": "Copie o diagnóstico e cole em outra sessão para iniciar a investigação.",
+    "health.copy": "Copiar diagnóstico",
+    "health.copied": "Copiado — cole em outra sessão",
+    "health.dismiss": "Dispensar",
     "sessions.search.placeholder": "Buscar sessões…",
     "sessions.search.aria": "Buscar sessões",
     "sessions.loading": "Carregando sessões…",

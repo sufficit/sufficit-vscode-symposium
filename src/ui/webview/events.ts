@@ -37,9 +37,11 @@ import {
 import { legacyGuardrailStopNotice } from "../../adapters/openai/turnNotices";
 import type { AgentEvent } from "../../adapters/types";
 import { resolveRunningTransientRetryNotices } from "./retryStatusNotice";
+import { noteSessionHealthEvent } from "./sessionHealth";
 
 /** Apply an `event` message payload (streaming turn events). */
 export function applyEvent(ev: AgentEvent, errorTurnId?: string, historical = false): void {
+    noteSessionHealthEvent(ev);
     // Any real turn-progress event proves a pending retry took effect (the
     // stalled/errored attempt resumed) — clear its "Retrying…" button on the
     // first sign of life, not just at full turn-end (which can be long after,

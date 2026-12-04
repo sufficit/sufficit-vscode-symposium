@@ -141,7 +141,9 @@ const budgets = new Map([
     // host budget; archive cap unchanged.
     ["extension/out/extension.js", 939 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
-    ["extension/out/ui/webview.bundle.js", 333 * 1024],
+    // The session trouble panel (sessionHealth*, EN/pt-BR strings) brings it to
+    // 347697 bytes (339.55 KiB); keep a bounded 340 KiB budget.
+    ["extension/out/ui/webview.bundle.js", 340 * 1024],
     ["extension/out/ui/webview.css", 120 * 1024],
 ]);
 for (const [entry, budget] of budgets) {

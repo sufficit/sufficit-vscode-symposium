@@ -584,6 +584,27 @@
         min-height: 26px;
     }
     #chatTitle { flex: 1; opacity: 0.75; font-size: 0.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Session trouble panel (sessionHealth.ts): same warning language as status notices. */
+    #sessionHealth {
+        margin: 8px 10px 0; padding: 8px 12px; border-radius: 4px;
+        border-left: 3px solid var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, #cca700));
+        background: color-mix(in srgb, var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, #cca700)) 10%, transparent);
+        font-size: 0.9em;
+    }
+    #sessionHealth .shTitle { font-weight: 600; margin-bottom: 4px; }
+    #sessionHealth .shFacts { margin: 0 0 6px; padding-left: 18px; }
+    #sessionHealth .shHint { opacity: 0.8; margin-bottom: 8px; }
+    #sessionHealth .shActions { display: flex; gap: 8px; flex-wrap: wrap; }
+    #sessionHealth button {
+        font: inherit; cursor: pointer; padding: 3px 10px; border-radius: 3px;
+        border: 1px solid var(--vscode-button-border, transparent);
+    }
+    #sessionHealth .shCopy { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+    #sessionHealth .shCopy:hover { background: var(--vscode-button-hoverBackground); }
+    #sessionHealth .shDismiss {
+        color: var(--vscode-button-secondaryForeground, inherit);
+        background: var(--vscode-button-secondaryBackground, transparent);
+    }
     .agentBadge {
         display: none; align-items: center; gap: 4px; flex: none;
         max-width: 40%; padding: 1px 8px 1px 6px; border-radius: 10px;

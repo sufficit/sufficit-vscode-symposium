@@ -46,10 +46,10 @@ jobs:
             exit 1
           fi
 
-      - name: Check release tag is based on develop
+      - name: Check release tag is published on main or develop
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          git fetch origin develop --depth=1
+          git fetch origin main develop
           git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
           RELEASE_GUARDRAIL_REQUIRE_DEVELOP=1 npm run check:release
 

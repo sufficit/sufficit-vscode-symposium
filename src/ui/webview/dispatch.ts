@@ -1,5 +1,6 @@
 // Inbound message dispatch from the extension host. Registers the listener on import.
 import { completeClipboardCopy } from "./clipboard";
+import { resetSessionHealth } from "./sessionHealth";
 import { bootComplete, bootStep, bootTimer } from "./boot";
 import { clearComposer, renderChips, saveCurrentComposerDraft, setBrowserOpen } from "./composer";
 import { resizeInput } from "./inputSizing";
@@ -187,6 +188,7 @@ export function handleHostMessage(payload: unknown): void {
             agentBadge.style.display = "none";
             setActiveModel("");
             resetConversationView();
+            resetSessionHealth();
             break;
         }
         case "history-start": {

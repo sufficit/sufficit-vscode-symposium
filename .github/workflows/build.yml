@@ -9,6 +9,8 @@ on:
 
 permissions:
   contents: read
+  # Opens/closes the "Build VSIX failing on main" issue (steps at the end).
+  issues: write
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
@@ -46,3 +48,29 @@ jobs:
 
       - name: Validate VSIX contents
         run: npm run check:vsix
+
+      # A red main went unnoticed for an hour on 2026-12-04. Keep one open issue while main is
+      # broken (comment on repeats) and close it on the next green build.
+      - name: Report broken main
+        if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Build VSIX failing on main"
+          body="Build VSIX failed on main at ${GITHUB_SHA::7}: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+
+      - name: Close broken-main issue
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Build VSIX failing on main"
+          for number in $(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[].number'); do
+            gh issue close "$number" --comment "main is green again at ${GITHUB_SHA::7}: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          done
