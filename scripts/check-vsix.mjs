@@ -136,7 +136,10 @@ const budgets = new Map([
     // Remote Access postMessage rendering and stale chat surface disposal
     // measure 959794 bytes (937.30 KiB). Keep a bounded 938 KiB host budget;
     // archive cap unchanged.
-    ["extension/out/extension.js", 938 * 1024],
+    // Missing-argument errors for write_file/edit_file (received keys, shell
+    // fallback hint) measure 960560 bytes (938.05 KiB). Keep a bounded 939 KiB
+    // host budget; archive cap unchanged.
+    ["extension/out/extension.js", 939 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
     ["extension/out/ui/webview.bundle.js", 333 * 1024],
     ["extension/out/ui/webview.css", 120 * 1024],

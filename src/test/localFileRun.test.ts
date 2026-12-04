@@ -133,7 +133,11 @@ test("file tools reject absent required arguments but accept explicit empty stri
 
     // An explicit "" new_string is a deletion.
     const deleted = result(
-        runLocalFileTool("edit_file", { path: "code.txt", old_string: " remove", new_string: "" }, ctx),
+        runLocalFileTool(
+            "edit_file",
+            { path: "code.txt", old_string: " remove", new_string: "" },
+            ctx,
+        ),
     );
     assert.equal(deleted.replaced, 1);
     assert.equal(readFileSync(join(cwd, "code.txt"), "utf8"), "keep keep");
@@ -148,7 +152,13 @@ test("edit_file treats occurrence_index 0 as not set (strict-mode placeholder)",
     const edited = result(
         runLocalFileTool(
             "edit_file",
-            { path: "x.py", old_string: "a = 1", new_string: "a = 2", occurrence_index: 0, replace_all: false },
+            {
+                path: "x.py",
+                old_string: "a = 1",
+                new_string: "a = 2",
+                occurrence_index: 0,
+                replace_all: false,
+            },
             ctx,
         ),
     );
@@ -157,7 +167,11 @@ test("edit_file treats occurrence_index 0 as not set (strict-mode placeholder)",
 
     writeFileSync(join(cwd, "y.py"), "a\na\n", "utf8");
     const ambiguous = result(
-        runLocalFileTool("edit_file", { path: "y.py", old_string: "a", new_string: "b", occurrence_index: 0 }, ctx),
+        runLocalFileTool(
+            "edit_file",
+            { path: "y.py", old_string: "a", new_string: "b", occurrence_index: 0 },
+            ctx,
+        ),
     );
     assert.match(String(ambiguous.error), /not unique/);
 });
