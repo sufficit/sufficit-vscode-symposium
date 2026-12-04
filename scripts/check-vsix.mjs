@@ -141,9 +141,11 @@ const budgets = new Map([
     // host budget; archive cap unchanged.
     ["extension/out/extension.js", 939 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
-    // The session trouble panel (sessionHealth*, EN/pt-BR strings) brings it to
-    // 347697 bytes (339.55 KiB); keep a bounded 340 KiB budget.
-    ["extension/out/ui/webview.bundle.js", 340 * 1024],
+    // The session trouble panel (sessionHealth*, EN/pt-BR strings) brought it to
+    // 347697 bytes. Since 2026-12-04 the bundle also drops whitespace
+    // (--minify-whitespace, identifiers kept readable): ~281 KiB. The budget is
+    // lowered to 288 KiB so the 68 KiB saved is not silently spent.
+    ["extension/out/ui/webview.bundle.js", 288 * 1024],
     ["extension/out/ui/webview.css", 120 * 1024],
 ]);
 for (const [entry, budget] of budgets) {

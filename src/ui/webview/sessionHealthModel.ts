@@ -25,6 +25,9 @@ export interface SessionHealthContext {
     title: string;
     adapter: string;
     model: string;
+    /** Machine running the Symposium host that owns the session (its ledger lives there). */
+    machine?: string;
+    cwd?: string;
 }
 
 const MAX_SAMPLES = 5;
@@ -33,7 +36,9 @@ const MAX_SAMPLE_CHARS = 300;
 const SAME_TOOL_ERROR_THRESHOLD = 5;
 const MISSING_ARGS_THRESHOLD = 2;
 
-const GUARDRAIL_STOP = /^Stopped because the model repeated the same tool call/i;
+// Symposium's tool-loop guardrail, and the Genius runtime's repetition stop (pt-BR).
+const GUARDRAIL_STOP =
+    /^Stopped because the model repeated the same tool call|Interrompi esta repetição por segurança/i;
 const REPEAT_SKIP = /^Skipped a repeated /i;
 const MISSING_ARGS = /missing required argument|is required and must be non-empty/i;
 
@@ -50,6 +55,12 @@ export function createSessionHealth(): SessionHealthState {
 
 /** Folds one event into the state; returns true when a counter changed. */
 export function observeSessionEvent(state: SessionHealthState, ev: AgentEvent): boolean {
+    if (ev.kind === "text" || ev.kind === "error") {
+        const text = ev.kind === "text" ? ev.text : ev.message;
+        if (!GUARDRAIL_STOP.test(text ?? "")) return false;
+        state.guardrailStops++;
+        return true;
+    }
     if (ev.kind === "status-notice") {
         if (GUARDRAIL_STOP.test(ev.text)) {
             state.guardrailStops++;
@@ -95,6 +106,9 @@ export function buildDiagnosticPrompt(
     const lines = [
         `Diagnose a problem in Symposium session ${ctx.sessionId}${ctx.title ? ` ("${ctx.title}")` : ""}.`,
         `Adapter: ${ctx.adapter || "unknown"} · Model: ${ctx.model || "unknown"}`,
+        ...(ctx.machine || ctx.cwd
+            ? [`Machine: ${ctx.machine || "unknown"}${ctx.cwd ? ` · Workspace: ${ctx.cwd}` : ""}`]
+            : []),
         "",
         "Signals seen in that session:",
     ];
@@ -122,6 +136,7 @@ export function buildDiagnosticPrompt(
     lines.push(
         "",
         `Read the full transcript with the read_session tool (id ${ctx.sessionId}) and the session ledger in ~/.symposium/ledger/${ctx.sessionId}/ ` +
+            `on ${ctx.machine ? `the machine ${ctx.machine}` : "the machine that runs that Symposium"} ` +
             "(request-last.json keeps the last request with the raw function_call arguments the model sent).",
         "Find the root cause (model, Sufficit AI gateway, Symposium tools or instructions), fix it with a regression test, and report what failed and why.",
     );

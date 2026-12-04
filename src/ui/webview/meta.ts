@@ -1,5 +1,6 @@
 // meta case body extracted from dispatch.ts. Mechanical move; no behaviour change.
 import { renderChips, restoreComposerDraft, setBrowserOpen } from "./composer";
+import { setSessionHealthOrigin } from "./sessionHealth";
 import { append } from "./messages";
 import { startWorkingSet } from "./panels";
 import { t } from "./i18n";
@@ -92,6 +93,7 @@ export function applyMeta(data: MetaMessageData): void {
     bootStep("session", "Session ready", "ok");
     bootComplete();
     startWorkingSet(activeSessionId); // bind edited-files set to this session
+    setSessionHealthOrigin(data.machine, data.cwd);
     setCurrentBackend(data.backend || "");
     setCurrentBackendName(data.backendName || "");
     setAgentLabels(data.agentLabels || null);

@@ -76,3 +76,25 @@ test("the same tool failing repeatedly is a problem even without missing argumen
     assert.equal(hasSessionProblem(state), true);
     assert.equal(state.samples.length, 5);
 });
+
+test("the Genius repetition stop counts as a guardrail stop and the prompt names the machine", () => {
+    const state = createSessionHealth();
+    observeSessionEvent(state, {
+        kind: "error",
+        message:
+            "Interrompi esta repetição por segurança: a mesma ação, com os mesmos dados (fs_edit) apareceu 3 vezes sem mudança.",
+    });
+    assert.equal(state.guardrailStops, 1);
+    assert.equal(hasSessionProblem(state), true);
+
+    const prompt = buildDiagnosticPrompt(state, {
+        sessionId: "s-1",
+        title: "",
+        adapter: "Genius",
+        model: "",
+        machine: "hugodeco-desktop",
+        cwd: "/mnt/workspaces/sufficit",
+    });
+    assert.match(prompt, /Machine: hugodeco-desktop · Workspace: \/mnt\/workspaces\/sufficit/);
+    assert.match(prompt, /ledger\/s-1\/ on the machine hugodeco-desktop/);
+});

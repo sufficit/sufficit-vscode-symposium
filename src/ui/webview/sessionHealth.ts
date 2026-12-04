@@ -20,6 +20,13 @@ import {
 
 let state = createSessionHealth();
 let renderQueued = false;
+let origin: { machine?: string; cwd?: string } = {};
+
+/** Records where the open session lives and re-evaluates the panel for its id. */
+export function setSessionHealthOrigin(machine?: string, cwd?: string): void {
+    origin = { machine, cwd };
+    render();
+}
 
 /** Starts a fresh analysis (session switch / clear). */
 export function resetSessionHealth(): void {
@@ -87,6 +94,8 @@ function render(): void {
             title: document.getElementById("chatTitle")?.textContent?.trim() ?? "",
             adapter: currentBackendName || currentBackend,
             model: activeModel ? `${modelLabel(activeModel)} (${activeModel})` : "",
+            machine: origin.machine,
+            cwd: origin.cwd,
         });
         copyText(prompt, () => {
             copy.textContent = t("health.copied");

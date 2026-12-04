@@ -1,3 +1,4 @@
+import * as os from "node:os";
 import * as vscode from "vscode";
 import { HistoryMessage, SessionInfo, SessionStartOptions } from "../adapters/types";
 import { readWorkspaceBootstrap } from "../config/root";
@@ -141,6 +142,9 @@ export class SurfaceDialogues {
             models: [],
             sessionId: info.sessionId,
             title: info.title,
+            // Where this session's ledger lives, for the trouble panel's diagnostic prompt.
+            machine: os.hostname(),
+            cwd: this.d.deps.cwdFor(info),
             sessionsSide,
             chatOnly: this.d.chatOnly,
             whenBusy: vscode.workspace
@@ -292,6 +296,7 @@ export class SurfaceDialogues {
                   }
                 : null,
             bootstrapLink: bootstrapLink ?? null, // per-workspace bootstrap link (null = none)
+            machine: os.hostname(),
             resumed: !!options.resumeSessionId,
             historyPending,
             models: adapter.models?.() ?? [],

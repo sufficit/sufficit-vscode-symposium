@@ -75,6 +75,9 @@ export interface MetaMessageData {
     whenBusy?: string;
     /** Backend can splice a steer into the running turn (openai only today). */
     canSteerInline?: boolean;
+    /** Host machine and session cwd (sessionHealth diagnostic prompt). */
+    machine?: string;
+    cwd?: string;
     canForkBeforeAudioError?: boolean;
     busy?: boolean;
     chatOnly?: boolean;
