@@ -93,7 +93,9 @@ function editFile(args: Record<string, unknown>, ctx: ToolContext): string {
     const oldText = args.old_string as string;
     const newText = args.new_string as string;
     const replaceAll = args.replace_all === true;
-    const indexed = args.occurrence_index != null;
+    // Strict function calling makes every optional field mandatory, so some models send
+    // occurrence_index: 0 meaning "not set" (indices are 1-based); treat it as absent.
+    const indexed = args.occurrence_index != null && Number(args.occurrence_index) !== 0;
     if (!oldText) return JSON.stringify({ error: "old_string is required and must be non-empty" });
     if (replaceAll && indexed) {
         return JSON.stringify({ error: "choose either occurrence_index or replace_all, not both" });

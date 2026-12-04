@@ -138,3 +138,26 @@ test("file tools reject absent required arguments but accept explicit empty stri
     assert.equal(deleted.replaced, 1);
     assert.equal(readFileSync(join(cwd, "code.txt"), "utf8"), "keep keep");
 });
+
+test("edit_file treats occurrence_index 0 as not set (strict-mode placeholder)", (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), "symposium-file-tools-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const ctx = context(cwd);
+    writeFileSync(join(cwd, "x.py"), "a = 1\n", "utf8");
+
+    const edited = result(
+        runLocalFileTool(
+            "edit_file",
+            { path: "x.py", old_string: "a = 1", new_string: "a = 2", occurrence_index: 0, replace_all: false },
+            ctx,
+        ),
+    );
+    assert.equal(edited.replaced, 1);
+    assert.equal(readFileSync(join(cwd, "x.py"), "utf8"), "a = 2\n");
+
+    writeFileSync(join(cwd, "y.py"), "a\na\n", "utf8");
+    const ambiguous = result(
+        runLocalFileTool("edit_file", { path: "y.py", old_string: "a", new_string: "b", occurrence_index: 0 }, ctx),
+    );
+    assert.match(String(ambiguous.error), /not unique/);
+});
