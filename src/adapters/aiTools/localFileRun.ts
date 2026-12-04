@@ -73,7 +73,9 @@ function writeFile(args: Record<string, unknown>, ctx: ToolContext): string {
     if (ctx.abortSignal?.aborted) {
         return JSON.stringify({ error: "interrupted (turn was cancelled before the write)" });
     }
-    const content = String(args.content ?? "");
+    const missing = missingStringArgs(args, ["content"]);
+    if (missing) return missing;
+    const content = args.content as string;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, content, "utf8");
     return JSON.stringify({ path: target, bytes: Buffer.byteLength(content) });
@@ -86,8 +88,10 @@ function editFile(args: Record<string, unknown>, ctx: ToolContext): string {
     const target = resolvePath(ctx.cwd, String(args.path ?? ""));
     const rootError = writeRootError(target, ctx.allowedWriteRoots);
     if (rootError) return JSON.stringify({ error: rootError });
-    const oldText = String(args.old_string ?? "");
-    const newText = String(args.new_string ?? "");
+    const missing = missingStringArgs(args, ["old_string", "new_string"]);
+    if (missing) return missing;
+    const oldText = args.old_string as string;
+    const newText = args.new_string as string;
     const replaceAll = args.replace_all === true;
     const indexed = args.occurrence_index != null;
     if (!oldText) return JSON.stringify({ error: "old_string is required and must be non-empty" });
@@ -113,6 +117,24 @@ function editFile(args: Record<string, unknown>, ctx: ToolContext): string {
     }
     fs.writeFileSync(target, content.split(oldText).join(newText), "utf8");
     return JSON.stringify({ path: target, replaced: replaceAll ? matches.length : 1 });
+}
+
+/**
+ * A required string argument that is absent (or not a string) is a malformed call, not an empty
+ * value: an explicit "" stays valid (empty file, deletion). Absent keys usually mean the arguments
+ * were lost between the model and this tool (e.g. a gateway rewriting the call), so the error names
+ * the keys that did arrive and tells the model not to blindly resend the same call.
+ */
+function missingStringArgs(args: Record<string, unknown>, required: string[]): string | undefined {
+    const absent = required.filter((key) => typeof args[key] !== "string");
+    if (!absent.length) return undefined;
+    return JSON.stringify({
+        error:
+            `missing required argument(s): ${absent.join(", ")} (use "" for an intentionally empty value). ` +
+            "If you did send them, the arguments were lost in transit: do not resend the same call; " +
+            "use the shell tool (e.g. a heredoc) for this change and report the tool defect.",
+        received_keys: Object.keys(args),
+    });
 }
 
 function replaceIndexed(
