@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { inferCodexLineage, readCodexMeta } from "../adapters/codex/transcript";
+import { tempDirectory } from "./tempDir";
 
 test("Codex metadata restores the most recently used model from turn context", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "symposium-codex-meta-"));
@@ -215,7 +216,7 @@ test("legacy Codex branch inference does not link a short generic assistant repl
 });
 
 test("Codex metadata cache invalidates on size change even when mtime is preserved", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "symposium-codex-cache-"));
+    const dir = tempDirectory("symposium-codex-cache-");
     const file = path.join(dir, "rollout.jsonl");
     const row = (model: string) =>
         [

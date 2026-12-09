@@ -11,10 +11,10 @@ import {
     readJsonlRange,
     readJsonlTail,
 } from "../adapters/jsonlPrefix";
+import { tempDirectory } from "./tempDir";
 
 function tempFile(name: string): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "symposium-jsonl-"));
-    return path.join(dir, name);
+    return path.join(tempDirectory("symposium-jsonl-"), name);
 }
 
 function linesOf(text: string): string[] {

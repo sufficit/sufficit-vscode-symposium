@@ -8,6 +8,13 @@ import { ClaudeSession } from "../adapters/claude/session";
 import { ClaudeSessionCoordination } from "../adapters/claude/sessionCoordination";
 import { claudeResumeSessionId } from "../adapters/claude/resume";
 import type { AgentEvent } from "../adapters/types";
+import { tempDirectory } from "./tempDir";
+
+// Sessions default to the live cross-window coordination directory under the
+// OS temp dir; tests must never take leases or write generation state there.
+const sharedCoordination = new ClaudeSessionCoordination({
+    root: tempDirectory("symposium-claude-coordination-test-"),
+});
 
 function waitForTurnEnd(session: ClaudeSession): Promise<AgentEvent[]> {
     return new Promise((resolve, reject) => {
@@ -37,6 +44,7 @@ test("Claude retries spawn after ENOENT instead of reusing the dead child", asyn
             env: {},
         },
         { cwd: process.cwd() },
+        sharedCoordination,
     );
 
     try {
@@ -96,6 +104,7 @@ readline.createInterface({ input: process.stdin }).on("line", () => {
             env: { SYMPOSIUM_CLAUDE_ARGS: argsLog },
         },
         { cwd: process.cwd(), model: "model-a" },
+        sharedCoordination,
     );
 
     try {
@@ -234,6 +243,7 @@ test("Claude treats the interrupted result from steer as a normal turn end", () 
     const session = new ClaudeSession(
         { executable: "claude", model: "", permissionMode: "plan", env: {} },
         { cwd: process.cwd() },
+        sharedCoordination,
     );
     const events: AgentEvent[] = [];
     session.on("event", (event: AgentEvent) => events.push(event));
@@ -266,6 +276,7 @@ test("Claude emits native TaskCreate/TaskUpdate snapshots for the plan panel", (
     const session = new ClaudeSession(
         { executable: "claude", model: "", permissionMode: "plan", env: {} },
         { cwd: process.cwd() },
+        sharedCoordination,
     );
     const events: AgentEvent[] = [];
     session.on("event", (event: AgentEvent) => events.push(event));

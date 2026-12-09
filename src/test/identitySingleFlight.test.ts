@@ -1,8 +1,5 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 import * as vscode from "vscode";
 import { SufficitAuth } from "../auth/identity";
 import { fetchSufficitProfile, ProfileChangeGate } from "../auth/identityProfile";
@@ -12,6 +9,7 @@ import {
     IDENTITY_SECRET_KEY as SECRET_KEY,
     SufficitProfile,
 } from "../auth/identityTypes";
+import { tempDirectory } from "./tempDir";
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const ok = (body: string) => new Response(body, { status: 200 });
@@ -56,7 +54,7 @@ function fakeContext(tokens: object | undefined): vscode.ExtensionContext {
             delete: () => Promise.resolve(),
         },
         globalStorageUri: {
-            fsPath: fs.mkdtempSync(path.join(os.tmpdir(), "symposium-auth-dedupe-")),
+            fsPath: tempDirectory("symposium-auth-dedupe-"),
         },
         subscriptions: [],
     } as unknown as vscode.ExtensionContext;

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { OpenAIAdapter } from "../adapters/openai/adapter";
 import type { OpenAIAdapterConfig } from "../adapters/openai/types";
+import { tempDirectory } from "./tempDir";
 import {
     deleteStored,
     metaOf,
@@ -35,7 +35,7 @@ function makeSession(overrides: Partial<StoredSession> = {}): StoredSession {
 }
 
 function tempHome(): string {
-    return fs.mkdtempSync(path.join(os.tmpdir(), "symposium-store-meta-"));
+    return tempDirectory("symposium-store-meta-");
 }
 
 function adapterFor(home: string): OpenAIAdapter {

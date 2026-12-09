@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { snapshots } from "../snapshots";
+import { tempDirectory } from "./tempDir";
 
 function tmpFile(name: string, content: string): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "symp-snap-"));
+    const dir = tempDirectory("symp-snap-");
     const f = path.join(dir, name);
     fs.writeFileSync(f, content);
     return f;
@@ -33,7 +33,7 @@ test("capture keeps the EARLIEST baseline (idempotent)", async () => {
 });
 
 test("revert of a file that did not exist deletes it (new file)", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "symp-snap-"));
+    const dir = tempDirectory("symp-snap-");
     const f = path.join(dir, "created.txt");
     snapshots.capture("s3", f); // file absent → baseline null
     fs.writeFileSync(f, "agent created this");

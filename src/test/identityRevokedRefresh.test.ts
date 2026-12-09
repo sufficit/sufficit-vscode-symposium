@@ -1,12 +1,10 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 import * as vscode from "vscode";
 import { IdentityTokenManager } from "../auth/identityTokenManager";
 import { DEFAULT_IDENTITY_SCOPE } from "../auth/identityScopes";
 import { IDENTITY_SECRET_KEY as SECRET_KEY } from "../auth/identityTypes";
+import { tempDirectory } from "./tempDir";
 
 // Identity revokes every token of an account when its grants change (e.g. an
 // administrator assigns entitlements). The local access token still looks
@@ -46,7 +44,7 @@ function harness(t: TestContext, refreshStatus: number | "network") {
             },
         },
         globalStorageUri: {
-            fsPath: fs.mkdtempSync(path.join(os.tmpdir(), "symposium-revoked-")),
+            fsPath: tempDirectory("symposium-revoked-"),
         },
         subscriptions: [],
     } as unknown as vscode.ExtensionContext;
