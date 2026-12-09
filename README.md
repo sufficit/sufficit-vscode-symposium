@@ -75,6 +75,8 @@ npm run verify
 ```
 
 Press **F5** in VS Code to launch the Extension Development Host.
+Continuous Integration runs the same checks in the [Build VSIX workflow](.github/workflows/build.yml)
+on every push and pull request.
 Use `npm run verify:package` to build and validate a VSIX before packaging or publishing.
 
 Create linked Git worktrees inside the repository with
