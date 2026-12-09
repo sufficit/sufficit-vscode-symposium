@@ -139,7 +139,10 @@ const budgets = new Map([
     // Missing-argument errors for write_file/edit_file (received keys, shell
     // fallback hint) measure 960560 bytes (938.05 KiB). Keep a bounded 939 KiB
     // host budget; archive cap unchanged.
-    ["extension/out/extension.js", 939 * 1024],
+    // Explicit Sufficit authentication failures (refresh outcome, session
+    // notices, native re-authorization, relay reason) measure 963923 bytes
+    // (941.33 KiB). Keep a bounded 942 KiB host budget; archive cap unchanged.
+    ["extension/out/extension.js", 942 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
     // The session trouble panel (sessionHealth*, EN/pt-BR strings) brought it to
     // 347697 bytes. Since 2026-12-04 the bundle also drops whitespace
