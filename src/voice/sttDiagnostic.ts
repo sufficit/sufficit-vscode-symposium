@@ -21,6 +21,11 @@ export interface SttDiagnosticSnapshot {
     availability: Record<string, boolean>;
     settings: SttSettings;
     models: { id: string; engine: string; installed: boolean }[];
+    /**
+     * Outcome of activating the `onSpeech` extensions. Present only when the
+     * caller probed them; when absent nothing is claimed about them.
+     */
+    speechActivation?: { pending: readonly string[] };
 }
 
 export type DiagnosticTranslator = (key: string, vars?: Record<string, string | number>) => string;
@@ -66,28 +71,41 @@ export function buildSttDiagnostic(
     if (settings.engine === "vscode-speech") {
         const available = avail["vscode-speech"] === true;
         const supported = isWebUi !== true;
-        return {
-            ready: available,
-            steps: [
-                {
-                    id: "vscode-speech",
-                    status: available ? "ok" : "fail",
-                    label: tr("config.voice.diagnose.vscodeSpeech"),
-                    fix: available
-                        ? tr("config.voice.diagnose.vscodeSpeechReady")
-                        : tr(
-                              supported
-                                  ? "config.voice.diagnose.fixVscodeSpeech"
-                                  : "config.voice.diagnose.fixVscodeSpeechWeb",
-                          ),
-                    action: !available && supported ? "install-vscode-speech" : undefined,
-                    actionLabel:
-                        !available && supported
-                            ? tr("config.voice.vscodeSpeech.install")
-                            : undefined,
-                },
-            ],
-        };
+        const steps: DiagnoseStep[] = [
+            {
+                id: "vscode-speech",
+                status: available ? "ok" : "fail",
+                label: tr("config.voice.diagnose.vscodeSpeech"),
+                fix: available
+                    ? tr("config.voice.diagnose.vscodeSpeechReady")
+                    : tr(
+                          supported
+                              ? "config.voice.diagnose.fixVscodeSpeech"
+                              : "config.voice.diagnose.fixVscodeSpeechWeb",
+                      ),
+                action: !available && supported ? "install-vscode-speech" : undefined,
+                actionLabel:
+                    !available && supported ? tr("config.voice.vscodeSpeech.install") : undefined,
+            },
+        ];
+        // An installed provider can still be unreachable: editor dictation
+        // waits for every `onSpeech` extension, so one that never finishes
+        // activating keeps the microphone from starting (see vscodeSpeechBridge).
+        const stuck = stt.speechActivation?.pending ?? [];
+        if (stt.speechActivation) {
+            steps.push({
+                id: "speech-activation",
+                status: stuck.length === 0 ? "ok" : "fail",
+                label: tr("config.voice.diagnose.speechActivation"),
+                fix:
+                    stuck.length === 0
+                        ? undefined
+                        : tr("config.voice.diagnose.fixSpeechActivation", {
+                              extensions: stuck.join(", "),
+                          }),
+            });
+        }
+        return { ready: available && stuck.length === 0, steps };
     }
     if (settings.engine === "sufficit-ai") {
         const signedIn = avail["sufficit-ai"] === true;

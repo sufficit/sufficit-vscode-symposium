@@ -5,6 +5,7 @@ import { buildSttDiagnostic, SttDiagnosticSnapshot } from "../voice/sttDiagnosti
 import { buildSttRecoveryPrompt, getSttRecoveryTarget } from "../voice/sttRecovery";
 import { defaultCwd } from "../extension/config";
 import { installVscodeSpeechProvider } from "../voice/vscodeSpeechBridge";
+import { waitForSpeechActivations } from "../voice/vscodeSpeechActivation";
 import { SUFFICIT_VOICE_BENCHMARK_PROMPT } from "../voice/sttBenchmark";
 
 export type { DiagnoseResult, DiagnoseStep } from "../voice/sttDiagnostic";
@@ -61,7 +62,9 @@ async function handleVscodeSpeechInstall(ctx: ConfigHandlerCtx): Promise<boolean
  * Runs the same static probes getSttState uses (binary on PATH + model
  * installed) and posts a structured checklist back so the wizard UI can show
  * step-by-step what's missing and offer fixes (download a model, or copy an
- * install command for a missing binary).
+ * install command for a missing binary). For VS Code Speech it also waits,
+ * with a deadline, for the `onSpeech` extensions to activate, which is what
+ * editor dictation itself waits for before opening the microphone.
  */
 async function handleManualDiagnose(
     message: ConfigMessage,
@@ -72,14 +75,35 @@ async function handleManualDiagnose(
         ctx.post({ type: "stt-diagnose-result", result: { ready: false, steps: [] } });
         return true;
     }
+    const snapshot = stt as unknown as SttDiagnosticSnapshot;
     const result = buildSttDiagnostic(
-        stt as unknown as SttDiagnosticSnapshot,
+        { ...snapshot, speechActivation: await probeSpeechActivation(snapshot) },
         ctx.tr,
         message.webSpeechSupported,
         vscode.env.uiKind === vscode.UIKind.Web,
     );
     ctx.post({ type: "stt-diagnose-result", result });
     return true;
+}
+
+/**
+ * Asks the same question the dictation bridge asks before starting: have all
+ * extensions declaring `onSpeech` finished activating? Activates them, exactly
+ * as a microphone click would. Skipped while the provider is missing, because
+ * installing it comes first.
+ */
+export async function probeSpeechActivation(
+    stt: SttDiagnosticSnapshot,
+): Promise<{ pending: readonly string[] } | undefined> {
+    if (stt.settings.engine !== "vscode-speech" || stt.availability["vscode-speech"] !== true) {
+        return undefined;
+    }
+    try {
+        return { pending: (await waitForSpeechActivations()).pending };
+    } catch {
+        // A probe that cannot run leaves the question unanswered.
+        return undefined;
+    }
 }
 
 /**

@@ -142,3 +142,49 @@ test("stt diagnostic: auto on desktop checks the local engine that will actually
         ["ffmpeg", "binary", "model"],
     );
 });
+
+const installedWithSpeech = (pending: string[]): SttDiagnosticSnapshot => ({
+    ...snapshot("vscode-speech"),
+    availability: { "vscode-speech": true },
+    speechActivation: { pending },
+});
+
+test("stt diagnostic: an onSpeech extension still activating fails the check and is named", () => {
+    const result = buildSttDiagnostic(
+        installedWithSpeech(["GitHub.copilot-chat"]),
+        tr,
+        false,
+        false,
+    );
+
+    assert.equal(result.ready, false);
+    assert.deepEqual(
+        result.steps.map((s) => s.id),
+        ["vscode-speech", "speech-activation"],
+    );
+    assert.equal(result.steps[0].status, "ok");
+    assert.equal(result.steps[1].status, "fail");
+    assert.equal(result.steps[1].label, "config.voice.diagnose.speechActivation");
+    assert.equal(result.steps[1].fix, "config.voice.diagnose.fixSpeechActivation");
+    assert.equal(result.steps[1].action, undefined);
+});
+
+test("stt diagnostic: settled onSpeech activations pass next to the installed provider", () => {
+    const result = buildSttDiagnostic(installedWithSpeech([]), tr, false, false);
+
+    assert.equal(result.ready, true);
+    assert.equal(result.steps[1]?.status, "ok");
+    assert.equal(result.steps[1]?.fix, undefined);
+});
+
+test("stt diagnostic: a snapshot that did not probe activations claims nothing about them", () => {
+    const state = installedWithSpeech(["publisher.stuck"]);
+    delete state.speechActivation;
+    const result = buildSttDiagnostic(state, tr, false, false);
+
+    assert.equal(result.ready, true);
+    assert.deepEqual(
+        result.steps.map((s) => s.id),
+        ["vscode-speech"],
+    );
+});

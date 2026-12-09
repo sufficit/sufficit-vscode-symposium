@@ -63,6 +63,9 @@ export const CONFIG_EN: Dict = {
         "Install and enable ms-vscode.vscode-speech in this VS Code UI.",
     "config.voice.diagnose.fixVscodeSpeechWeb":
         "VS Code Speech requires the desktop VS Code UI and cannot run in a code-server browser session.",
+    "config.voice.diagnose.speechActivation": "Speech extensions activation (onSpeech)",
+    "config.voice.diagnose.fixSpeechActivation":
+        "VS Code is still activating {extensions}. Editor dictation waits for every extension that declares onSpeech, so the microphone cannot start until that finishes. Reload the window, or disable that extension, then run the diagnostic again.",
     "config.voice.vscodeSpeech.install": "Install VS Code Speech",
     "config.voice.vscodeSpeech.installing": "Installing provider…",
     "config.voice.vscodeSpeech.installed":
