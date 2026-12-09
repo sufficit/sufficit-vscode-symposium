@@ -99,6 +99,11 @@ test("revoked refresh token after a provider 401 ends the session", async (t) =>
     assert.equal(h.cleared(), 1);
     assert.equal(h.hasSecret(), false);
     assert.equal(h.warnings.length, 1);
+    assert.match(h.warnings[0], /revoked.*HTTP 400: invalid_grant/);
+    assert.deepEqual(
+        { ...h.manager.lastRefreshOutcome(), at: 0 },
+        { at: 0, result: "rejected", status: 400, detail: "invalid_grant", sessionEnded: true },
+    );
     assert.equal(await h.manager.getAccessToken(), null);
 });
 
@@ -108,6 +113,7 @@ test("transient refresh failure keeps the session", async (t) => {
         assert.equal(await h.manager.getAccessToken(true), null);
         assert.equal(h.cleared(), 0, `status ${status}`);
         assert.equal(h.hasSecret(), true, `status ${status}`);
+        assert.equal(h.manager.lastRefreshOutcome()?.result, "transient");
         assert.equal(await h.manager.getAccessToken(), "revoked-access");
     }
 });

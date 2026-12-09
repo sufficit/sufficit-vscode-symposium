@@ -43,7 +43,7 @@ export interface RelayClientOptions {
     /** Returns the Sufficit JWT to authenticate the outbound connection. */
     getToken: () => Promise<string | null>;
     /** Re-authorizes this machine before each connection/reconnection. */
-    authorize?: () => Promise<boolean>;
+    authorize?: () => Promise<boolean | string>;
     /** Called when the public URL is assigned (registered) or lost (disconnect). */
     onPublicUrl?: (url: string | undefined) => void;
     /** Optional logger. */
@@ -194,8 +194,10 @@ export class RelayClient {
         }
         if (this.opts.authorize) {
             try {
-                if (!(await this.opts.authorize())) {
-                    this.log("machine authorization failed; will retry");
+                const authorized = await this.opts.authorize();
+                if (authorized !== true) {
+                    const reason = typeof authorized === "string" ? `: ${authorized}` : "";
+                    this.log(`machine authorization failed${reason}; will retry`);
                     this.scheduleReconnect();
                     return;
                 }

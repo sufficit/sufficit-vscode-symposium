@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { describeSufficitAuthFailure } from "./identityRefreshOutcome";
 import { DEFAULT_IDENTITY_SCOPE, normalizeIdentityScope } from "./identityScopes";
 import { IdentityTokenManager, OAuthTokenResponse } from "./identityTokenManager";
 import { Discovery, IDENTITY_PROFILE_KEY as PROFILE_KEY, SufficitProfile } from "./identityTypes";
@@ -320,6 +321,11 @@ export class SufficitAuth {
      */
     async getAccessToken(forceRefresh = false): Promise<string | null> {
         return this.tokens.getAccessToken(forceRefresh);
+    }
+
+    /** Why the provider's last rejection could not be recovered (for error cards). */
+    describeAuthFailure(): string {
+        return describeSufficitAuthFailure(this.tokens.lastRefreshOutcome());
     }
 
     async getProfile(force = false): Promise<SufficitProfile | undefined> {

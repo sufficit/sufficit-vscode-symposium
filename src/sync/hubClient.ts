@@ -365,7 +365,9 @@ export class HubClient {
      * support relaying (relay is a newer feature than tailnet join).
      */
     async registerRelay(machineId: string): Promise<RelayRegisterResult | null> {
+        this.lastRelayFailure = undefined;
         if (!this.configured()) {
+            this.lastRelayFailure = "hub not configured";
             return null;
         }
         try {
@@ -374,11 +376,18 @@ export class HubClient {
                 body: JSON.stringify({ machineId }),
             });
             if (!res.ok) {
+                this.lastRelayFailure =
+                    `HTTP ${res.status} ${res.statusText}` +
+                    (res.status === 401 ? " (Sufficit login rejected; sign in again)" : "");
                 return null;
             }
             return (await res.json()) as RelayRegisterResult;
-        } catch {
+        } catch (error) {
+            this.lastRelayFailure = String(error).slice(0, 200);
             return null;
         }
     }
+
+    /** Why the last registerRelay() returned null (for the relay log). */
+    lastRelayFailure?: string;
 }

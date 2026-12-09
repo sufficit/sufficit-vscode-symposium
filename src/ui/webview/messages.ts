@@ -12,7 +12,7 @@ import { clearFailedAttemptForEdit } from "./errorEditRecovery";
 import { registerMessageBridge } from "./messageBridge";
 import { endThinkingStream, streamThinkingDelta as appendThinkingDelta } from "./thinking";
 import { createSystemNotice } from "./systemNotice";
-import { audioErrorActions } from "./audioErrorActions";
+import { audioErrorActions, signInErrorActions } from "./audioErrorActions";
 import { t } from "./i18n";
 import { presentTurnError } from "../errorPresentation";
 import { reasoningDefault, reasoningValue } from "./models";
@@ -57,7 +57,13 @@ export function renderError(
     removeDuplicateAssistantError(message);
     const presentation = presentTurnError(message, retryable, retryAt);
     const newSession = presentation.recovery === "new-session";
-    const actions = newSession && !historical ? audioErrorActions() : [];
+    const actions = historical
+        ? []
+        : newSession
+          ? audioErrorActions()
+          : presentation.recovery === "sign-in"
+            ? signInErrorActions()
+            : [];
     const el = createSystemNotice(presentation.summary, "error", undefined, undefined, actions);
     el.classList.add("turnError");
     if (turnId) el.dataset.turnId = turnId;

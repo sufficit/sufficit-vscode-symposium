@@ -179,3 +179,26 @@ async function waitForMessage(
     }
     throw new Error(`timed out waiting for ${type}`);
 }
+
+test("RelayClient logs why machine authorization failed", async () => {
+    const lines: string[] = [];
+    const client = new RelayClient({
+        relayUrl: "wss://test.invalid/relay",
+        bridgePort: 47600,
+        getToken: () => Promise.resolve("fake-token"),
+        authorize: () =>
+            Promise.resolve("HTTP 401 Unauthorized (Sufficit login rejected; sign in again)"),
+        log: (line) => lines.push(line),
+    });
+    void client.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    client.stop();
+    assert.ok(
+        lines.some((line) =>
+            line.includes(
+                "machine authorization failed: HTTP 401 Unauthorized (Sufficit login rejected",
+            ),
+        ),
+        lines.join("\n"),
+    );
+});

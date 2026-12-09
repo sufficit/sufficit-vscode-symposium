@@ -309,7 +309,7 @@ test("request preflight compacts before an estimated context overflow", () => {
     );
     const compactAt = source.indexOf("maybeAutoCompact(estimate.inputTokens)");
     const preflightAt = runner.indexOf("await preflightRequest(");
-    const dispatchAt = runner.indexOf("let res = await post(loginToken)");
+    const dispatchAt = runner.indexOf("await post(loginToken)");
     assert.ok(compactAt >= 0, "preflight estimate must feed the compactor");
     assert.ok(preflightAt >= 0, "the turn loop must run the preflight");
     assert.ok(dispatchAt > preflightAt, "compaction guard must run before the HTTP request");

@@ -24,7 +24,7 @@ import {
     transportInterruptionNotice,
 } from "./turnNotices";
 import { TurnRunnerDeps } from "./turnRunnerDeps";
-import { shouldRefreshNativeAuthorization } from "./httpAuth";
+import { reauthorizeNative } from "./nativeReauth";
 import { executeToolCallBatch } from "./turnToolBatch";
 import { TurnCompression } from "./turnCompression";
 import { prepareTurnAccess } from "./turnAccess";
@@ -198,29 +198,25 @@ export class TurnRunner {
                 const m = this.d.model();
                 let streamResult: Awaited<ReturnType<typeof readTurnStream>>;
                 try {
-                    let res = await post(loginToken);
-                    if (shouldRefreshNativeAuthorization(res.status, noExplicitAuth, loginToken)) {
-                        const refreshedToken = await this.d.authToken(true);
-                        if (refreshedToken && refreshedToken !== loginToken) {
-                            // A 401/403 was not dispatched, so this auth retry cannot duplicate a turn.
-                            await res.arrayBuffer().catch(() => undefined);
-                            this.d.emit({
-                                kind: "status-notice",
-                                text: "Sufficit AI authorization refreshed; retrying once.",
-                            });
-                            loginToken = refreshedToken;
-                            res = await post(loginToken);
-                        } else {
-                            this.d.emit({
-                                kind: "status-notice",
-                                text: "Sufficit AI authorization could not be refreshed. Sign in again to continue.",
-                            });
-                        }
-                    }
+                    const auth = await reauthorizeNative(
+                        this.d,
+                        await post(loginToken),
+                        loginToken,
+                        noExplicitAuth,
+                        post,
+                    );
+                    const res = auth.res;
+                    loginToken = auth.loginToken;
                     const responseStartedAt = Date.now();
                     if (!res.ok || !res.body) {
                         this.d.emit(
-                            await httpFailureEvent(this.d, res, estimate, toolActivityStarted),
+                            await httpFailureEvent(
+                                this.d,
+                                res,
+                                estimate,
+                                toolActivityStarted,
+                                auth.authNote,
+                            ),
                         );
                         hitCap = false;
                         break;

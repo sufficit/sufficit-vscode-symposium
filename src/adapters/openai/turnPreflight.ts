@@ -64,6 +64,7 @@ export async function httpFailureEvent(
     res: Response,
     estimate: RequestEstimate,
     toolActivityStarted = false,
+    authNote?: string,
 ): Promise<AgentEvent> {
     const detail = await res.text().catch(() => "");
     const requiredDirective = res.headers.get("x-sufficit-required-directive");
@@ -78,7 +79,7 @@ export async function httpFailureEvent(
     return {
         kind: "error",
         message:
-            `HTTP ${res.status} ${res.statusText} ${detail}${permissionDetail}\n${diagnostic}${recoveryHint}`.trim(),
+            `HTTP ${res.status} ${res.statusText} ${detail}${permissionDetail}${authNote ? `\n${authNote}` : ""}\n${diagnostic}${recoveryHint}`.trim(),
         retryable,
     };
 }

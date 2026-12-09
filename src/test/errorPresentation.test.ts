@@ -154,3 +154,23 @@ test("a genuine request problem is still not retryable", () => {
         assert.equal(isTransientErrorMessage(message), false, message);
     }
 });
+
+test("Sufficit login 401 explains the failed step and offers sign-in", () => {
+    const raw =
+        `HTTP 401 Unauthorized ${"x".repeat(600)}\n` +
+        "Sufficit login: Identity refused to renew it (HTTP 400: invalid_grant). Sign in again.\n" +
+        "Request estimate: input_tokens≈1\n" +
+        "Completed tool results are saved; send Continue to resume safely instead of resending the original request.";
+    const out = presentTurnError(raw, false);
+
+    assert.equal(out.recovery, "sign-in");
+    assert.match(out.summary, /^Identity refused to renew it \(HTTP 400: invalid_grant\)/);
+    assert.match(out.summary, /Continue/);
+    assert.doesNotMatch(out.summary, /Request estimate/);
+});
+
+test("generic 401 without Sufficit login keeps the plain sign-in summary", () => {
+    const out = presentTurnError("HTTP 401 Unauthorized", false);
+    assert.equal(out.recovery, undefined);
+    assert.match(out.summary, /HTTP 401/);
+});

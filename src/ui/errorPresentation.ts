@@ -8,7 +8,7 @@ import { isUnavailableAudioInput } from "../adapters/transientError";
 export interface ErrorPresentation {
     summary: string;
     detail: string;
-    recovery?: "continue" | "new-session";
+    recovery?: "continue" | "new-session" | "sign-in";
 }
 
 const MAX_TECHNICAL_DETAIL_LENGTH = 512;
@@ -137,6 +137,18 @@ export function presentTurnError(
     }
     if (status === 408 || status === 504) {
         return { summary: `The request timed out (HTTP ${status}).` + retry, detail };
+    }
+    const sufficitLogin = /^Sufficit login: (.+)$/m.exec(String(message ?? ""))?.[1];
+    if (status === 401 && sufficitLogin) {
+        return {
+            summary:
+                sufficitLogin +
+                (completedTools
+                    ? ' Then send "Continue"; do not resend the original request.'
+                    : " Then resend the message."),
+            detail,
+            recovery: "sign-in",
+        };
     }
     if (status === 401) {
         return {

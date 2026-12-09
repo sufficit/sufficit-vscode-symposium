@@ -25,3 +25,13 @@ export function audioErrorActions(): SystemNoticeAction[] {
     }
     return actions;
 }
+
+/** Sufficit login revoked/expired: one click opens the sign-in flow. */
+export function signInErrorActions(): SystemNoticeAction[] {
+    return [
+        {
+            label: t("chat.authError.signIn"),
+            onClick: () => postMessage({ type: "account-login" }),
+        },
+    ];
+}

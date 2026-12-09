@@ -55,3 +55,20 @@ export async function parseOAuthJson<T>(response: Response, stage: string): Prom
         response.status,
     );
 }
+
+/** POSTs a refresh_token grant to the Identity token endpoint. */
+export function postRefreshTokenGrant(
+    tokenEndpoint: string,
+    refreshToken: string,
+    clientId: string,
+): Promise<Response> {
+    return fetch(tokenEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: refreshToken,
+            client_id: clientId,
+        }).toString(),
+    });
+}

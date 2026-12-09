@@ -5,7 +5,7 @@ import { CodexAdapter } from "./adapters/codex";
 import { GeniusAdapter } from "./adapters/genius/adapter";
 import { CopilotAdapter } from "./adapters/copilot";
 import { GeminiAdapter } from "./adapters/gemini";
-import { OpenAIAdapter, setOpenAITokenProvider } from "./adapters/openai";
+import { OpenAIAdapter, setOpenAIAuthDiagnostic, setOpenAITokenProvider } from "./adapters/openai";
 import { AgentAdapter } from "./adapters/types";
 import { SessionStore } from "./sessions/store";
 import { SessionIndex } from "./sessions/index";
@@ -181,6 +181,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Sympos
     setHubTokenProvider(() => auth.getAccessToken());
     // The native backend reuses login credentials without manual adapter setup.
     setOpenAITokenProvider((forceRefresh) => auth.getAccessToken(forceRefresh));
+    setOpenAIAuthDiagnostic(() => auth.describeAuthFailure());
     // Verify the Sufficit AI backend in the background (never blocks the UI):
     // on activation/reload and whenever login state changes. Discovery primes
     // the model picker; only warn (non-modal) when logged in but unreachable.

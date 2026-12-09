@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appendUserTurn } from "../adapters/openai/sessionSend";
 import { TurnRunner } from "../adapters/openai/turnRunner";
+import { setOpenAIAuthDiagnostic } from "../adapters/openai/token";
 import { createRunnerDeps } from "./openaiRunnerFixture";
+
+setOpenAIAuthDiagnostic(() => "Identity said no.");
 
 function toolCallResponse(id: string): Response {
     const payload = JSON.stringify({
@@ -51,16 +54,10 @@ test("a rejected token is not reposted when forced refresh returns the same toke
 
         assert.equal(requests, 1);
         assert.equal(refreshes, 1);
-        assert.ok(
-            events.some(
-                (event) =>
-                    event.kind === "status-notice" &&
-                    event.text?.includes("could not be refreshed"),
-            ),
-        );
-        assert.ok(
-            events.some((event) => event.kind === "error" && event.message?.includes("HTTP 401")),
-        );
+        const error = events.find((event) => event.kind === "error");
+        assert.match(error?.message ?? "", /HTTP 401/);
+        // The error names the failed step so the card can offer "Sign in".
+        assert.match(error?.message ?? "", /^Sufficit login: Identity said no\.$/m);
     } finally {
         globalThis.fetch = originalFetch;
     }

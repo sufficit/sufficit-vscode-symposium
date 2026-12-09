@@ -1,4 +1,4 @@
 export { OpenAIAdapter } from "./adapter";
-export { setOpenAITokenProvider } from "./token";
+export { setOpenAIAuthDiagnostic, setOpenAITokenProvider } from "./token";
 export type { OpenAIAdapterConfig } from "./types";
 export * from "./feature";

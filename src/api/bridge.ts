@@ -152,7 +152,9 @@ export class RemoteBridge {
             relayUrl: registration.relayWsUrl,
             bridgePort: port,
             getToken: () => getHubLoginToken(),
-            authorize: async () => (await hub.registerRelay(machineId))?.ok === true,
+            authorize: async () =>
+                (await hub.registerRelay(machineId))?.ok === true ||
+                (hub.lastRelayFailure ?? "relay registration refused"),
             onPublicUrl: (url) => this.onRelayUrlChange?.(url),
             log: (message) => this.log(message),
         });

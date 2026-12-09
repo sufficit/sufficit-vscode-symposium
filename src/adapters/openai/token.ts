@@ -15,3 +15,16 @@ export function setOpenAITokenProvider(fn: OpenAITokenProvider): void {
 export function getOpenAITokenProvider(): OpenAITokenProvider | undefined {
     return openaiTokenProvider;
 }
+
+/** Explains the last Sufficit login renewal outcome (set at activation). */
+export type OpenAIAuthDiagnostic = () => string;
+
+let openaiAuthDiagnostic: OpenAIAuthDiagnostic | undefined;
+
+export function setOpenAIAuthDiagnostic(fn: OpenAIAuthDiagnostic): void {
+    openaiAuthDiagnostic = fn;
+}
+
+export function getOpenAIAuthDiagnostic(): OpenAIAuthDiagnostic | undefined {
+    return openaiAuthDiagnostic;
+}

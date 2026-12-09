@@ -14,7 +14,13 @@ import {
     StoredTokens,
 } from "./identityTypes";
 import { hasRequestedIdentityScopes } from "./identityScopes";
-import { parseOAuthJson } from "./oauthHttp";
+import { parseOAuthJson, postRefreshTokenGrant } from "./oauthHttp";
+import {
+    IdentityRefreshOutcome,
+    isDefinitiveRefreshRejection,
+    oauthErrorDetail,
+} from "./identityRefreshOutcome";
+import { showExpiredSessionNotice, showScopeUpgradeNotice } from "./identitySessionNotices";
 
 export interface OAuthTokenResponse {
     access_token?: string;
@@ -41,8 +47,7 @@ export class IdentityTokenManager {
     private refreshTimer?: ReturnType<typeof setTimeout>;
     private refreshInFlight?: Promise<StoredTokens | undefined>;
     private expiredNoticeShown = false;
-    /** Set when the last refresh attempt got a definitive "no" from Identity. */
-    private lastRefreshRejected = false;
+    private lastOutcome?: IdentityRefreshOutcome;
     private scopeUpgradeNoticeShown = false;
     private readonly useSharedTokenStore: boolean;
     private readonly sharedStore: SharedIdentityTokenStore;
@@ -157,15 +162,24 @@ export class IdentityTokenManager {
             this.hasCurrentScopes(latest) &&
             Date.now() < latest.expiresAtMs
         ) {
-            // Identity revokes all account tokens when grants change; a definitive
-            // refresh rejection ends the session instead of a fake "signed in".
-            if (this.lastRefreshRejected && sameStoredTokenVersion(tokens, latest)) {
+            // Identity revokes all tokens on grant changes: end the session, no fake "signed in".
+            const outcome = this.lastOutcome;
+            const definitive =
+                outcome?.result === "rejected" || outcome?.result === "no-refresh-token";
+            if (outcome && definitive && sameStoredTokenVersion(tokens, latest)) {
+                outcome.sessionEnded = true;
+                this.options.log(`[auth] session ended after definitive refresh ${outcome.result}`);
                 await this.clearExpiredSession(tokens);
             }
             return null;
         }
         await this.clearExpiredSession(tokens);
         return null;
+    }
+
+    /** What happened on the last renewal attempt (for provider-401 explanations). */
+    lastRefreshOutcome(): IdentityRefreshOutcome | undefined {
+        return this.lastOutcome;
     }
 
     async logout(): Promise<void> {
@@ -247,7 +261,7 @@ export class IdentityTokenManager {
             return this.refreshInFlight;
         }
         this.refreshInFlight = (async () => {
-            this.lastRefreshRejected = false;
+            this.lastOutcome = undefined;
             const observed = await this.readTokens();
             if (this.useSharedTokenStore) {
                 try {
@@ -282,20 +296,18 @@ export class IdentityTokenManager {
             return current;
         }
         if (!current?.refreshToken) {
-            this.lastRefreshRejected = Boolean(current && forceRefresh);
+            if (current && forceRefresh) {
+                this.record({ result: "no-refresh-token" });
+            }
             return undefined;
         }
         try {
             const discovery = await this.options.discovery();
-            const response = await fetch(discovery.token_endpoint, {
-                method: "POST",
-                headers: { "content-type": "application/x-www-form-urlencoded" },
-                body: new URLSearchParams({
-                    grant_type: "refresh_token",
-                    refresh_token: current.refreshToken,
-                    client_id: this.options.clientId(),
-                }).toString(),
-            });
+            const response = await postRefreshTokenGrant(
+                discovery.token_endpoint,
+                current.refreshToken,
+                this.options.clientId(),
+            );
             if (response.ok) {
                 const refreshed = await this.storeResponse(
                     await parseOAuthJson<OAuthTokenResponse>(
@@ -306,17 +318,27 @@ export class IdentityTokenManager {
                     this.useSharedTokenStore,
                 );
                 this.expiredNoticeShown = false;
+                this.record({ result: "refreshed", status: response.status });
                 return refreshed;
             }
-            // 400 invalid_grant / 401 are definitive; anything else may be transient.
-            this.lastRefreshRejected = response.status === 400 || response.status === 401;
-            this.options.log(
-                `[auth] refresh rejected: HTTP ${response.status} ${(await response.text().catch(() => "")).slice(0, 200)}`,
-            );
+            const status = response.status;
+            this.record({
+                result: isDefinitiveRefreshRejection(status) ? "rejected" : "transient",
+                status,
+                detail: oauthErrorDetail(await response.text().catch(() => "")),
+            });
         } catch (error) {
-            this.options.log(`[auth] refresh failed: ${error}`);
+            this.record({ result: "transient", detail: String(error).slice(0, 200) });
         }
         return undefined;
+    }
+
+    private record(outcome: Omit<IdentityRefreshOutcome, "at">): void {
+        this.lastOutcome = { at: Date.now(), ...outcome };
+        const { result, status, detail } = outcome;
+        this.options.log(
+            `[auth] refresh ${result}${status ? ` HTTP ${status}` : ""} ${detail ?? ""}`,
+        );
     }
 
     private async clearStoredSession(expected?: StoredTokens): Promise<boolean> {
@@ -348,40 +370,20 @@ export class IdentityTokenManager {
         if (!(await this.clearStoredSession(expected))) {
             return;
         }
-        if (this.expiredNoticeShown) {
-            return;
+        if (!this.expiredNoticeShown) {
+            this.expiredNoticeShown = true;
+            showExpiredSessionNotice(this.lastOutcome);
         }
-        this.expiredNoticeShown = true;
-        void vscode.window
-            .showWarningMessage(
-                "Your Sufficit session expired and could not be refreshed automatically.",
-                "Sign in again",
-            )
-            .then((choice) => {
-                if (choice === "Sign in again") {
-                    void vscode.commands.executeCommand("symposium.login");
-                }
-            });
     }
 
     private async clearScopeUpgradeSession(expected: StoredTokens): Promise<void> {
         if (!(await this.clearStoredSession(expected))) {
             return;
         }
-        if (this.scopeUpgradeNoticeShown) {
-            return;
+        if (!this.scopeUpgradeNoticeShown) {
+            this.scopeUpgradeNoticeShown = true;
+            showScopeUpgradeNotice();
         }
-        this.scopeUpgradeNoticeShown = true;
-        void vscode.window
-            .showWarningMessage(
-                "Sufficit permissions were updated. Sign in again to authorize AI access.",
-                "Sign in",
-            )
-            .then((choice) => {
-                if (choice === "Sign in") {
-                    void vscode.commands.executeCommand("symposium.login");
-                }
-            });
     }
 
     private startSharedStoreWatcher(): void {
