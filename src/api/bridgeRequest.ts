@@ -1,5 +1,6 @@
 import * as http from "http";
 import * as vscode from "vscode";
+import { CommandTimeoutError, settleWithin } from "../infrastructure/vscode/commandDeadline";
 import { lmToolInvocationOptions } from "../adapters/lmToolInvocation";
 import type { SymposiumApi } from "./symposiumApi";
 import { configuredBridgePolicy, isConfiguredBridgeAuthorized } from "./bridgeConfiguration";
@@ -35,6 +36,10 @@ export interface BridgeRequestDeps {
 
 type Policy = ReturnType<typeof configuredBridgePolicy>;
 type Route = BridgeRoute;
+
+// Allowed commands come from built-in extensions, but an HTTP caller must
+// never wait on a stuck command forever.
+const BRIDGE_COMMAND_TIMEOUT_MS = 30_000;
 
 export async function handleBridgeRequest(
     request: http.IncomingMessage,
@@ -73,7 +78,7 @@ export async function handleBridgeRequest(
     }
     try {
         if (handleInfoRoutes(response, route, policy, deps)) return;
-        if (await handleVscodeRoutes(request, response, route, policy)) return;
+        if (await handleVscodeRoutes(request, response, route, policy, deps.log)) return;
         if (await handleBridgeResourceRoutes(request, response, route, deps.api)) return;
         if (await handleBackendRoutes(request, response, route, policy, deps.api)) return;
         if (await handleSyncVaultRoutes(response, route, policy, deps.api)) return;
@@ -146,6 +151,7 @@ async function handleVscodeRoutes(
     response: http.ServerResponse,
     route: Route,
     policy: Policy,
+    log: (message: string) => void,
 ): Promise<boolean> {
     const [first, second] = route.parts;
     if (route.method === "POST" && first === "vscode" && second === "command") {
@@ -155,11 +161,23 @@ async function handleVscodeRoutes(
         } else if (!ALLOWED_BRIDGE_COMMANDS.has(body.id)) {
             writeBridgeJson(response, 403, { error: `command not allowed: ${body.id}` });
         } else {
-            const result = await vscode.commands.executeCommand(
-                body.id,
-                ...(Array.isArray(body.args) ? body.args : []),
-            );
-            writeBridgeJson(response, 200, { ok: true, result: result ?? null });
+            try {
+                const result = await settleWithin(
+                    vscode.commands.executeCommand(
+                        body.id,
+                        ...(Array.isArray(body.args) ? body.args : []),
+                    ),
+                    BRIDGE_COMMAND_TIMEOUT_MS,
+                    `Bridge command ${body.id}`,
+                );
+                writeBridgeJson(response, 200, { ok: true, result: result ?? null });
+            } catch (error) {
+                if (!(error instanceof CommandTimeoutError)) {
+                    throw error;
+                }
+                log(`[bridge] ${error.message} The command may still run later.`);
+                writeBridgeJson(response, 504, { error: error.message });
+            }
         }
         return true;
     }

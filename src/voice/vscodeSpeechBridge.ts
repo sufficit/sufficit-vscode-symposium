@@ -11,11 +11,8 @@
  * side editor cannot be fully hidden; it is closed as soon as the session ends.
  */
 import * as vscode from "vscode";
-import {
-    settleWithin,
-    speechActivationError,
-    waitForSpeechActivations,
-} from "./vscodeSpeechActivation";
+import { settleWithin } from "../infrastructure/vscode/commandDeadline";
+import { speechActivationError, waitForSpeechActivations } from "./vscodeSpeechActivation";
 
 export const VSCODE_SPEECH_EXTENSION_ID = "ms-vscode.vscode-speech";
 

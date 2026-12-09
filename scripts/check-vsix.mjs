@@ -145,7 +145,11 @@ const budgets = new Map([
     // Dictation start deadlines (bounded onSpeech activation wait, bounded start
     // command, guaranteed dictation toggle restore) measure 965107 bytes
     // (942.49 KiB). Keep a bounded 943 KiB host budget; archive cap unchanged.
-    ["extension/out/extension.js", 943 * 1024],
+    // Voice outcome logging, the onSpeech activation step of the voice
+    // diagnostic and the command deadlines for the agent's open_url tool and
+    // the HTTP bridge measure 967325 bytes (944.65 KiB). Keep a bounded
+    // 945 KiB host budget; archive cap unchanged.
+    ["extension/out/extension.js", 945 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
     // The session trouble panel (sessionHealth*, EN/pt-BR strings) brought it to
     // 347697 bytes. Since 2026-12-04 the bundle also drops whitespace

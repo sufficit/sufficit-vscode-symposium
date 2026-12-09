@@ -70,27 +70,3 @@ export function speechActivationError(pending: readonly string[]): Error {
             "Reload the window, or disable that extension, and try again.",
     );
 }
-
-/** Awaits `operation`, rejecting with `subject` in the message once `timeoutMs` passes. */
-export async function settleWithin<T>(
-    operation: Thenable<T>,
-    timeoutMs: number,
-    subject: string,
-): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const expired = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-            const seconds = Math.round(timeoutMs / 1000);
-            reject(
-                new Error(
-                    `${subject} did not finish within ${seconds} second${seconds === 1 ? "" : "s"}.`,
-                ),
-            );
-        }, timeoutMs);
-    });
-    try {
-        return await Promise.race([operation, expired]);
-    } finally {
-        clearTimeout(timer);
-    }
-}

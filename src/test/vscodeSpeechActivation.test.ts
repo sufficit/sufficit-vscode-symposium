@@ -6,11 +6,8 @@ import {
     cancelVscodeSpeechDictation,
     startVscodeSpeechDictation,
 } from "../voice/vscodeSpeechBridge";
-import {
-    settleWithin,
-    speechActivationError,
-    waitForSpeechActivations,
-} from "../voice/vscodeSpeechActivation";
+import { settleWithin } from "../infrastructure/vscode/commandDeadline";
+import { speechActivationError, waitForSpeechActivations } from "../voice/vscodeSpeechActivation";
 
 const START_COMMAND = "workbench.action.editorDictation.start";
 const STOP_COMMAND = "workbench.action.editorDictation.stop";

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { settleWithin } from "../../infrastructure/vscode/commandDeadline";
 import {
     ensureScaffold,
     readWorkspaceBootstrap,
@@ -11,6 +12,10 @@ import { runLocalFileTool } from "./localFileRun";
 import { runLocalShellTool } from "./localShellRun";
 import { readSessionText } from "./readSession";
 import type { ToolContext } from "./types";
+
+// Simple Browser is a built-in extension, so opening a URL needs no network.
+// The deadline only guards the agent's tool loop against a stuck activation.
+const OPEN_URL_TIMEOUT_MS = 10_000;
 
 export async function runLocalTool(
     name: string,
@@ -37,7 +42,13 @@ async function runWebTool(
         return JSON.stringify({ error: "url must start with http(s)://" });
     }
     if (name === "open_url") {
-        await vscode.commands.executeCommand("simpleBrowser.show", url);
+        // The command resolves only once Simple Browser has activated; a stuck
+        // activation must not block the agent's tool loop.
+        await settleWithin(
+            vscode.commands.executeCommand("simpleBrowser.show", url),
+            OPEN_URL_TIMEOUT_MS,
+            "Opening the URL in Simple Browser",
+        );
         return JSON.stringify({ opened: url });
     }
     const max = Number(args.max_chars) || 30000;
