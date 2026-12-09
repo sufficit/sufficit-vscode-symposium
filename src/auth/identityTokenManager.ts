@@ -41,6 +41,8 @@ export class IdentityTokenManager {
     private refreshTimer?: ReturnType<typeof setTimeout>;
     private refreshInFlight?: Promise<StoredTokens | undefined>;
     private expiredNoticeShown = false;
+    /** Set when the last refresh attempt got a definitive "no" from Identity. */
+    private lastRefreshRejected = false;
     private scopeUpgradeNoticeShown = false;
     private readonly useSharedTokenStore: boolean;
     private readonly sharedStore: SharedIdentityTokenStore;
@@ -155,6 +157,11 @@ export class IdentityTokenManager {
             this.hasCurrentScopes(latest) &&
             Date.now() < latest.expiresAtMs
         ) {
+            // Identity revokes all account tokens when grants change; a definitive
+            // refresh rejection ends the session instead of a fake "signed in".
+            if (this.lastRefreshRejected && sameStoredTokenVersion(tokens, latest)) {
+                await this.clearExpiredSession(tokens);
+            }
             return null;
         }
         await this.clearExpiredSession(tokens);
@@ -240,6 +247,7 @@ export class IdentityTokenManager {
             return this.refreshInFlight;
         }
         this.refreshInFlight = (async () => {
+            this.lastRefreshRejected = false;
             const observed = await this.readTokens();
             if (this.useSharedTokenStore) {
                 try {
@@ -274,6 +282,7 @@ export class IdentityTokenManager {
             return current;
         }
         if (!current?.refreshToken) {
+            this.lastRefreshRejected = Boolean(current && forceRefresh);
             return undefined;
         }
         try {
@@ -299,6 +308,8 @@ export class IdentityTokenManager {
                 this.expiredNoticeShown = false;
                 return refreshed;
             }
+            // 400 invalid_grant / 401 are definitive; anything else may be transient.
+            this.lastRefreshRejected = response.status === 400 || response.status === 401;
             this.options.log(
                 `[auth] refresh rejected: HTTP ${response.status} ${(await response.text().catch(() => "")).slice(0, 200)}`,
             );
