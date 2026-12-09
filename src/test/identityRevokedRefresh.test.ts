@@ -61,13 +61,13 @@ function harness(t: TestContext, refreshStatus: number | "network") {
     t.after(() => {
         window.showWarningMessage = previous;
     });
-    t.mock.method(globalThis, "fetch", () =>
-        refreshStatus === "network"
-            ? Promise.reject(new TypeError("fetch failed"))
-            : Promise.resolve(
-                  new Response('{"error":"invalid_grant"}', { status: refreshStatus }),
-              ),
-    );
+    t.mock.method(globalThis, "fetch", () => {
+        if (refreshStatus === "network") {
+            return Promise.reject(new TypeError("fetch failed"));
+        }
+        const body = '{"error":"invalid_grant"}';
+        return Promise.resolve(new Response(body, { status: refreshStatus }));
+    });
 
     let cleared = 0;
     const manager = new IdentityTokenManager({
