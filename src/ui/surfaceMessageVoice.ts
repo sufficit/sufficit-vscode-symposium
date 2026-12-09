@@ -7,9 +7,36 @@
  * back to the webview. Behavior is identical to the inline case bodies.
  */
 import type { WebviewToHost } from "../protocol/chat";
+import { symposiumLog } from "../extension/log";
 import type { SurfaceMessagesDeps } from "./surfaceMessagesTypes";
 
 const previewJobs = new Map<string, Promise<void>>();
+
+function describeError(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+/** Correlates log lines with one capture; ids are opaque, anything else is dropped. */
+function captureLabel(captureId: string | undefined): string {
+    return captureId && /^[A-Za-z0-9-]{1,64}$/.test(captureId) ? ` (capture ${captureId})` : "";
+}
+
+/**
+ * Writes one line per voice outcome to the Symposium log, so a microphone that
+ * never starts can be told apart from a start that failed. The transcript is
+ * never logged, only its length.
+ */
+function logVoiceStep(
+    outcome: string,
+    startedAt: number,
+    captureId: string | undefined,
+    cause?: unknown,
+): void {
+    const reason = cause === undefined ? "" : `: ${describeError(cause)}`;
+    symposiumLog(
+        `[voice] ${outcome} in ${Date.now() - startedAt} ms${captureLabel(captureId)}${reason}`,
+    );
+}
 
 /** Handles voice capture and transcription messages. Returns true if handled. */
 export async function handleVoiceMessage(
@@ -18,9 +45,12 @@ export async function handleVoiceMessage(
 ): Promise<boolean> {
     switch (message?.type) {
         case "voice-start": {
+            const startedAt = Date.now();
+            let engine = "unknown";
             try {
                 const { readSettings } = await import("../voice/sttService");
                 const settings = readSettings();
+                engine = settings.engine;
                 if (settings.engine === "vscode-speech") {
                     const { startVscodeSpeechDictation } =
                         await import("../voice/vscodeSpeechBridge");
@@ -29,6 +59,11 @@ export async function handleVoiceMessage(
                         d.restoreFocus,
                     );
                     if (!started) {
+                        logVoiceStep(
+                            "start cancelled by a concurrent cancel",
+                            startedAt,
+                            message.captureId,
+                        );
                         d.post({
                             type: "voice-recording",
                             ok: false,
@@ -56,8 +91,10 @@ export async function handleVoiceMessage(
                     );
                     d.post({ type: "voice-status", ...status });
                 }
+                logVoiceStep(`recording started (engine ${engine})`, startedAt, message.captureId);
                 d.post({ type: "voice-recording", ok: true, captureId: message.captureId });
             } catch (e) {
+                logVoiceStep(`start failed (engine ${engine})`, startedAt, message.captureId, e);
                 d.post({
                     type: "voice-recording",
                     ok: false,
@@ -85,6 +122,7 @@ export async function handleVoiceMessage(
             return true;
         }
         case "voice-stop": {
+            const startedAt = Date.now();
             try {
                 await previewJobs.get(message.captureId);
                 const { readSettings, transcribeWav } = await import("../voice/sttService");
@@ -97,8 +135,14 @@ export async function handleVoiceMessage(
                     const { stopCapture } = await import("../voice/recorder");
                     text = await transcribeWav(await stopCapture());
                 }
+                logVoiceStep(
+                    `transcription finished (${text.length} chars)`,
+                    startedAt,
+                    message.captureId,
+                );
                 d.post({ type: "stt-result", text, captureId: message.captureId, final: true });
             } catch (e) {
+                logVoiceStep("transcription failed", startedAt, message.captureId, e);
                 d.post({
                     type: "stt-error",
                     captureId: message.captureId,
@@ -108,6 +152,7 @@ export async function handleVoiceMessage(
             return true;
         }
         case "voice-cancel": {
+            const startedAt = Date.now();
             const { readSettings } = await import("../voice/sttService");
             if (readSettings().engine === "vscode-speech") {
                 const { cancelVscodeSpeechDictation } = await import("../voice/vscodeSpeechBridge");
@@ -116,6 +161,7 @@ export async function handleVoiceMessage(
                 const { cancelCapture } = await import("../voice/recorder");
                 await cancelCapture();
             }
+            logVoiceStep("capture cancelled", startedAt, message.captureId);
             return true;
         }
         case "stt-transcribe": {
