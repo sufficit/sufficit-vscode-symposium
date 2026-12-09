@@ -11,6 +11,11 @@
  * side editor cannot be fully hidden; it is closed as soon as the session ends.
  */
 import * as vscode from "vscode";
+import {
+    settleWithin,
+    speechActivationError,
+    waitForSpeechActivations,
+} from "./vscodeSpeechActivation";
 
 export const VSCODE_SPEECH_EXTENSION_ID = "ms-vscode.vscode-speech";
 
@@ -19,6 +24,10 @@ const STOP_DICTATION_COMMAND = "workbench.action.editorDictation.stop";
 const TRANSCRIPT_QUIET_MS = 350;
 const TRANSCRIPT_SETTLE_TIMEOUT_MS = 1_500;
 const DICTATION_TOGGLE_SETTLE_MS = 150;
+// With the 5s activation deadline both stay under the webview's 10s open watchdog;
+// the workbench itself waits for `onSpeech` and for this command without a timeout.
+const DICTATION_START_TIMEOUT_MS = 3_000;
+const DICTATION_CANCEL_TIMEOUT_MS = 500;
 const REVERT_AND_CLOSE_COMMAND = "workbench.action.revertAndCloseActiveEditor";
 
 let startInFlight: Promise<boolean> | undefined;
@@ -55,19 +64,14 @@ export function getVscodeSpeechStatus(): VscodeSpeechStatus {
 }
 
 /**
- * Activate the Microsoft provider extension so its registration flips the
- * workbench `hasSpeechProvider` context key. The editor dictation command
- * needs that key once the built-in chat backend is disabled.
+ * Activate every extension declaring `onSpeech` (among them the provider whose
+ * registration flips `hasSpeechProvider`); editor dictation would otherwise
+ * wait forever on the first one that never finishes activating.
  */
 async function ensureProviderExtensionActive(): Promise<void> {
-    const extension = vscode.extensions.getExtension(VSCODE_SPEECH_EXTENSION_ID);
-    if (!extension || extension.isActive) {
-        return;
-    }
-    try {
-        await extension.activate();
-    } catch {
-        // Activation failures surface through the dictation command itself.
+    const { pending } = await waitForSpeechActivations();
+    if (pending.length > 0) {
+        throw speechActivationError(pending);
     }
 }
 
@@ -164,27 +168,8 @@ async function createAndStartSession(
             preserveFocus: false,
         });
         session.column = editor.viewColumn;
-        // VS Code >= 1.141 routes editorDictation.start into its built-in chat
-        // speech-to-text backend while `dictation.enabled` is on, bypassing the
-        // installed ms-vscode.vscode-speech provider. Hosts without that
-        // backend's model end the session with an empty transcript, which looks
-        // exactly like a dead microphone. Disable it just for the start command
-        // so dictation takes the extension provider path.
-        // The start command's precondition accepts the provider only while
-        // `hasSpeechProvider` is set, and the Microsoft extension activates
-        // lazily on the `onSpeech` event that this very command fires. Start
-        // it explicitly so the precondition holds once the built-in backend is
-        // switched off below.
         await ensureProviderExtensionActive();
-        const restoreDictationEnabled = await disableBuiltinEditorDictation();
-        try {
-            // Give the workbench a beat to re-evaluate command preconditions
-            // after the settings write before invoking the command.
-            await delay(DICTATION_TOGGLE_SETTLE_MS);
-            await vscode.commands.executeCommand(START_DICTATION_COMMAND);
-        } finally {
-            await restoreDictationEnabled();
-        }
+        await startEditorDictation();
         // The command requires an ICodeEditor only while creating its speech
         // session. Immediately return to the Symposium composer; the provider
         // keeps writing into `document` through the retained editor model.
@@ -317,10 +302,48 @@ function tabUri(tab: vscode.Tab): vscode.Uri | undefined {
 }
 
 /**
- * Temporarily turn off VS Code's built-in dictation backend so the editor
- * dictation command reaches the installed speech provider extension. Treats
- * every layer that is not explicitly false (including the default) as on,
- * disables it, and returns a callback restoring the original values.
+ * Runs the start command with the built-in backend disabled. The setting is
+ * always restored, even when VS Code never settles the command, which is then
+ * cancelled so it cannot open the microphone later on.
+ */
+async function startEditorDictation(): Promise<void> {
+    const restoreDictationEnabled = await disableBuiltinEditorDictation();
+    let started = false;
+    try {
+        // Let the workbench re-evaluate command preconditions after the settings write.
+        await delay(DICTATION_TOGGLE_SETTLE_MS);
+        await settleWithin(
+            vscode.commands.executeCommand(START_DICTATION_COMMAND),
+            DICTATION_START_TIMEOUT_MS,
+            "Starting VS Code editor dictation",
+        );
+        started = true;
+    } finally {
+        await restoreDictationEnabled();
+        if (!started) {
+            await cancelPendingDictation();
+        }
+    }
+}
+
+/** Best-effort stop of a start command that is still pending in the workbench. */
+async function cancelPendingDictation(): Promise<void> {
+    try {
+        await settleWithin(
+            vscode.commands.executeCommand(STOP_DICTATION_COMMAND),
+            DICTATION_CANCEL_TIMEOUT_MS,
+            "Stopping VS Code editor dictation",
+        );
+    } catch {
+        // Best effort: the dictation editor is closed right after anyway.
+    }
+}
+
+/**
+ * Temporarily turn off VS Code's built-in chat dictation backend (default on
+ * since 1.141) so the editor dictation command reaches the installed speech
+ * provider. Treats every layer that is not explicitly false as on, disables it,
+ * and returns a callback restoring the original values.
  */
 async function disableBuiltinEditorDictation(): Promise<() => Promise<void>> {
     const config = vscode.workspace.getConfiguration("dictation");

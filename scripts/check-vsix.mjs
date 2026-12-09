@@ -142,7 +142,10 @@ const budgets = new Map([
     // Explicit Sufficit authentication failures (refresh outcome, session
     // notices, native re-authorization, relay reason) measure 963923 bytes
     // (941.33 KiB). Keep a bounded 942 KiB host budget; archive cap unchanged.
-    ["extension/out/extension.js", 942 * 1024],
+    // Dictation start deadlines (bounded onSpeech activation wait, bounded start
+    // command, guaranteed dictation toggle restore) measure 965107 bytes
+    // (942.49 KiB). Keep a bounded 943 KiB host budget; archive cap unchanged.
+    ["extension/out/extension.js", 943 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
     // The session trouble panel (sessionHealth*, EN/pt-BR strings) brought it to
     // 347697 bytes. Since 2026-12-04 the bundle also drops whitespace

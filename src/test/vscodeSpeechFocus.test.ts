@@ -8,7 +8,7 @@ const source = (file: string): string =>
 
 test("VS Code Speech restores the originating Symposium composer after starting", () => {
     const bridge = source("voice/vscodeSpeechBridge.ts");
-    const startCommand = bridge.indexOf("executeCommand(START_DICTATION_COMMAND)");
+    const startCommand = bridge.indexOf("await startEditorDictation();");
     const restoreFocus = bridge.indexOf("await session.restoreFocus();", startCommand);
     const returnStarted = bridge.indexOf("return true;", restoreFocus);
 
