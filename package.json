@@ -2,7 +2,7 @@
     "name": "sufficit-vscode-symposium",
     "displayName": "Sufficit Symposium",
     "description": "Symposium (συμπόσιον) — host and conduct dialogue sessions with multiple AI agents (Claude Code, Codex CLI, Genius CLI, GitHub Copilot CLI) side by side inside VS Code.",
-    "version": "2026.1209.3",
+    "version": "2026.1211.1",
     "publisher": "sufficit",
     "license": "MIT-0",
     "icon": "media/symposium-icon.png",
@@ -315,8 +315,8 @@
                 },
                 "symposium.identity.scope": {
                     "type": "string",
-                    "default": "openid profile email roles entitlements offline_access",
-                    "description": "OAuth scopes requested at login. The roles and entitlements scopes are always included because Sufficit AI authorization requires them."
+                    "default": "openid profile email roles entitlements identity.mcp offline_access",
+                    "description": "OAuth scopes requested at login. The default includes identity.mcp for the Sufficit Identity MCP server. Sufficit AI authorization always requires roles and entitlements."
                 },
                 "symposium.hub.token": {
                     "type": "string",

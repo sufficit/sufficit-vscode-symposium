@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash, randomBytes } from "node:crypto";
+import manifest from "../package.json" with { type: "json" };
 
 // Public checks run with `npm run smoke:auth-ai`. To include authenticated
 // Sufficit AI checks, provide SUFFICIT_SMOKE_TOKEN; add SUFFICIT_SMOKE_MODEL to
@@ -18,7 +19,7 @@ const redirectUri = process.env.SUFFICIT_SYMPOSIUM_REDIRECT_URI
     || "vscode://sufficit.sufficit-vscode-symposium/callback";
 const requestedScopes = (
     process.env.SUFFICIT_SYMPOSIUM_SCOPE
-    || "openid profile email roles directives offline_access"
+    || manifest.contributes.configuration.properties["symposium.identity.scope"].default
 ).split(/\s+/).filter(Boolean);
 const accessToken = process.env.SUFFICIT_SMOKE_TOKEN?.trim();
 const generationModel = process.env.SUFFICIT_SMOKE_MODEL?.trim();

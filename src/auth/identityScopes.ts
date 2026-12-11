@@ -2,7 +2,8 @@
 export const REQUIRED_IDENTITY_AUTHORIZATION_SCOPES = ["roles", "entitlements"] as const;
 
 /** Default scopes requested by Symposium during PKCE and device-flow login. */
-export const DEFAULT_IDENTITY_SCOPE = "openid profile email roles entitlements offline_access";
+export const DEFAULT_IDENTITY_SCOPE =
+    "openid profile email roles entitlements identity.mcp offline_access";
 
 /**
  * Keeps custom scope configuration while guaranteeing that the Identity server

@@ -29,7 +29,7 @@ lists the full settings schema and defaults.
 | --- | --- |
 | `symposium.openai.baseUrl` | OpenAI-compatible API URL. Default is `https://ai.sufficit.com.br/openai/v1`. |
 | `symposium.identity.url` | Sufficit Identity issuer. Default is `https://identity.sufficit.com.br`. |
-| `symposium.identity.scope` | OAuth scopes requested at login. Symposium includes `roles` and `entitlements` for Sufficit AI authorization. |
+| `symposium.identity.scope` | OAuth scopes requested at login. The default includes `identity.mcp` for Sufficit Identity MCP. Sign in again to grant it after upgrading. Custom scope lists can opt in by adding `identity.mcp`. Symposium also requires `roles` and `entitlements` for Sufficit AI authorization. |
 | `symposium.hub.url` | Memory and vault hub URL. An empty value disables hub synchronization. |
 | `symposium.claude.executable`, `symposium.codex.executable`, `symposium.genius.executable`, `symposium.copilot.executable` | CLI executable paths on the extension host. |
 | `symposium.claude.model`, `symposium.codex.model`, `symposium.genius.model`, `symposium.copilot.model` | Default models for CLI sessions. |
