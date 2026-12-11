@@ -1,7 +1,10 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import * as os from "node:os";
 import * as path from "node:path";
+import { PassThrough } from "node:stream";
+import { test } from "node:test";
 import { parseCodexModelCatalog } from "../adapters/codex/models";
 import {
     buildHttpMcpWrapperScript,
@@ -9,6 +12,7 @@ import {
     mcpHttpWrapperPath,
 } from "../adapters/codex/codexMcpConfig";
 import { CodexSession, codexModelArgs, codexPromptArgs } from "../adapters/codex/session";
+import * as codexMcp from "../adapters/codex/sufficitMcp";
 import { looksInjected } from "../adapters/codex/transcript";
 import type { AgentEvent } from "../adapters/types";
 import { buildReasoningMenuOptions } from "../ui/reasoningOptions";
@@ -208,6 +212,51 @@ test("Codex reports locally measured turn duration", () => {
     assert.equal(end.logicalTurnId, "astra/turn-1");
     assert.ok((end.durationMs ?? 0) >= 25);
     session.dispose();
+});
+
+test("Codex delivers the final response when stdout drains after process exit", async (t) => {
+    const stdout = new PassThrough();
+    const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout,
+        stderr: new PassThrough(),
+        kill: () => true,
+    });
+    t.mock.method(childProcess, "spawn", () => child as unknown as childProcess.ChildProcess);
+    t.mock.method(codexMcp, "syncCodexSufficitMcp", () => Promise.resolve(undefined));
+    const session = new CodexSession(
+        {
+            executable: "codex",
+            model: "gpt-6-astra",
+            reasoning: "default",
+            approvalPolicy: "admin",
+            sandboxMode: "danger-full-access",
+        },
+        { cwd: process.cwd() },
+    );
+    t.after(() => session.dispose());
+    const events: AgentEvent[] = [];
+    session.on("event", (event: AgentEvent) => events.push(event));
+    const started = once(session, "event");
+    session.send("hello");
+    await started;
+
+    child.emit("exit", 0, null);
+    const drained = once(stdout, "end");
+    stdout.end(
+        JSON.stringify({
+            type: "item.completed",
+            item: { id: "final", type: "agent_message", text: "Final answer." },
+        }),
+    );
+    await drained;
+    child.emit("close", 0, null);
+
+    assert.deepEqual(
+        events.map((event) => event.kind),
+        ["turn-start", "text", "turn-end"],
+    );
+    assert.equal(events[1].kind === "text" && events[1].text, "Final answer.");
 });
 
 test("Codex transcript ignores injected operational messages as session titles", () => {

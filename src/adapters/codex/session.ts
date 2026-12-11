@@ -268,7 +268,8 @@ export class CodexSession extends EventEmitter implements AgentSession {
             this.cancelled = false;
             this.emitTurnEnd();
         });
-        child.on("exit", (code) => {
+        // The child can exit before readline has received the final JSONL records.
+        child.on("close", (code) => {
             if (this.current !== child) {
                 return;
             }
