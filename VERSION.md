@@ -29,4 +29,4 @@ The vsce tool (VS Code Extension Manager) and semver specification **FORBID** le
 
 ## Current Date: 2026-12-11
 ## Correct Version Format: 2026.1211.X
-## Current Release: 2026.1211.2
+## Current Release: 2026.1211.3

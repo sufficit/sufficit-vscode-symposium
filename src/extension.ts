@@ -162,7 +162,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Sympos
     context.subscriptions.push({ dispose: () => auth.dispose() });
     void auth.startAutoRefresh(); // silent token refresh so the session never lapses
     // Both native Sufficit MCPs reuse the Identity login token automatically.
-    setCodexSufficitTokenProvider((forceRefresh) => auth.getAccessToken(forceRefresh));
+    setCodexSufficitTokenProvider((forceRefresh) => auth.getAccessGrant(forceRefresh));
     const syncAuthenticatedMcps = () => {
         const issuer = vscode.workspace
             .getConfiguration("symposium.identity")

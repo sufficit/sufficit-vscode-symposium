@@ -63,7 +63,14 @@ function harness(t: TestContext, refreshStatus: number | "network") {
         if (refreshStatus === "network") {
             return Promise.reject(new TypeError("fetch failed"));
         }
-        const body = '{"error":"invalid_grant"}';
+        const body =
+            refreshStatus === 200
+                ? JSON.stringify({
+                      access_token: "updated",
+                      refresh_token: "next-refresh",
+                      expires_in: 3600,
+                  })
+                : '{"error":"invalid_grant"}';
         return Promise.resolve(new Response(body, { status: refreshStatus }));
     });
 
@@ -90,6 +97,33 @@ function harness(t: TestContext, refreshStatus: number | "network") {
         hasSecret: () => secrets.has(SECRET_KEY),
     };
 }
+
+test("refresh preserves the login binding and a new sign-in replaces it", async (t) => {
+    const { manager } = harness(t, 200);
+    const legacy = await manager.getAccessGrant(true);
+    assert.deepEqual(legacy, { accessToken: "updated", loginId: undefined });
+    await manager.storeResponse({ access_token: "initial", refresh_token: "refresh" });
+    const first = await manager.getAccessGrant();
+    assert.ok(first?.loginId);
+    const refreshed = await manager.getAccessGrant(true);
+    assert.deepEqual(refreshed, { accessToken: "updated", loginId: first.loginId });
+    assert.deepEqual(await manager.getAccessGrant(), refreshed);
+    await manager.storeResponse({ access_token: "different" });
+    assert.notEqual((await manager.getAccessGrant())?.loginId, first.loginId);
+});
+
+test("automatic renewal before expiry retains the same login", async (t) => {
+    const { manager } = harness(t, 200);
+    const original = await manager.storeResponse({
+        access_token: "expiring",
+        refresh_token: "next",
+        expires_in: 30,
+    });
+    const grant = await manager.getAccessGrant();
+    assert.equal(grant?.loginId, original.loginId);
+    assert.equal(grant?.accessToken, "updated");
+    assert.equal(await manager.getAccessToken(), "updated");
+});
 
 test("revoked refresh token after a provider 401 ends the session", async (t) => {
     const h = harness(t, 400);

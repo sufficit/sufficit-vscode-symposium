@@ -5,13 +5,27 @@ export interface SufficitProfile {
     picture?: string;
 }
 
-export interface StoredTokens {
+export interface AccessGrant {
     accessToken: string;
+    /** Stable across refreshes, replaced on sign-in. Older logins have no id. */
+    loginId?: string;
+}
+
+export interface StoredTokens extends AccessGrant {
     refreshToken?: string;
     idToken?: string;
     /** OAuth scopes granted to this session; absent on legacy sessions. */
     scope?: string;
     expiresAtMs: number;
+}
+
+export interface OAuthTokenResponse {
+    access_token?: string;
+    token_type?: string;
+    expires_in?: number;
+    refresh_token?: string;
+    scope?: string;
+    id_token?: string;
 }
 
 export interface Discovery {

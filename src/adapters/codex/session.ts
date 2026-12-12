@@ -12,7 +12,7 @@ import {
     mapUnifiedToCodexFlags,
 } from "./codexMcpConfig";
 import { CodexEventParser } from "./eventParser";
-import { syncCodexSufficitMcp } from "./sufficitMcp";
+import { startCodexMcpRelay, type CodexMcpRelay } from "./mcpRelay";
 import { buildLocalMcpCodexArgs, isLocalMcpName } from "../localMcp/endpoint";
 import { isAutomaticSufficitMcpName } from "../sufficitMcp";
 
@@ -37,6 +37,7 @@ export class CodexSession extends EventEmitter implements AgentSession {
     readonly backend = "codex" as const;
     sessionId: string | undefined;
     private current: ReturnType<typeof spawn> | undefined;
+    private relay?: CodexMcpRelay;
     private disposed = false;
     private cancelled = false;
     private reportedError = false;
@@ -110,6 +111,7 @@ export class CodexSession extends EventEmitter implements AgentSession {
             );
             return;
         }
+        this.closeRelay();
         this.turnEndEmitted = true;
         const durationMs =
             this.turnStartedAt === undefined ? undefined : Date.now() - this.turnStartedAt;
@@ -126,9 +128,12 @@ export class CodexSession extends EventEmitter implements AgentSession {
         // the same rollout. Cancel the in-flight child before starting another.
         if (this.current) {
             this.cancelled = true;
+            this.closeRelay();
             this.current.kill("SIGINT");
             this.current = undefined;
         }
+        this.cancelled = false;
+        this.turnEndEmitted = false;
         const sequence = ++this.turnSequence;
         void this.spawnTurn(text, sequence).catch((error) => {
             if (!this.disposed && sequence === this.turnSequence) {
@@ -144,27 +149,6 @@ export class CodexSession extends EventEmitter implements AgentSession {
     }
 
     private async spawnTurn(text: string, sequence: number): Promise<void> {
-        // Refresh and export the bearer token immediately before every spawn.
-        // Extension activation performs the same sync eagerly, but awaiting it
-        // here closes the race where a user starts Codex before activation or a
-        // login/token-refresh callback has finished.
-        const mcpSessionId =
-            this.options.guardrailSessionId && !/^new-\d+$/.test(this.options.guardrailSessionId)
-                ? this.options.guardrailSessionId
-                : this.sessionId && !/^new-\d+$/.test(this.sessionId)
-                  ? this.sessionId
-                  : undefined;
-        await syncCodexSufficitMcp(
-            false,
-            undefined,
-            mcpSessionId,
-            this.options.guardrailOrigin,
-            true,
-            this.options.permission,
-        );
-        if (this.disposed || sequence !== this.turnSequence) {
-            return;
-        }
         const base = [
             "exec",
             "--json",
@@ -223,20 +207,33 @@ export class CodexSession extends EventEmitter implements AgentSession {
         }
         // In-memory `read_session` server: -c overrides only, nothing in ~/.codex.
         base.push(...buildLocalMcpCodexArgs(this.options.guardrailSessionId || this.sessionId));
+        // Process environments are snapshots. Route automatic MCPs through a
+        // turn-local listener instead of rewriting a shared session in config.toml.
+        const id = this.options.guardrailSessionId?.trim();
+        const relay = await startCodexMcpRelay(
+            id && !/^new-\d+$/.test(id) ? id : this.sessionId,
+            this.options.guardrailOrigin,
+            this.options.permission,
+        );
+        if (this.disposed || sequence !== this.turnSequence || this.cancelled) {
+            relay.dispose();
+            if (!this.disposed && sequence === this.turnSequence) this.emitTurnEnd();
+            return;
+        }
+        this.relay = relay;
+        base.push(...relay.args);
         // Read every prompt from stdin. Backend handoffs can contain a transcript
         // larger than the operating system's argv limit (spawn E2BIG).
         const args = [...base, ...codexPromptArgs(this.sessionId)];
 
         const child = spawn(resolveExecutable(this.config.executable), args, {
             cwd: this.options.cwd,
-            env: { ...process.env, ...this.options.env },
+            env: { ...process.env, ...this.options.env, ...relay.env },
             stdio: ["pipe", "pipe", "pipe"],
         });
         child.stdin.end(text);
         this.current = child;
-        this.cancelled = false;
         this.reportedError = false;
-        this.turnEndEmitted = false;
         this.currentTurnId = `${this.sessionId ?? "codex"}/turn-${sequence}`;
         this.turnStartedAt = Date.now();
         this.parser.beginTurn();
@@ -295,13 +292,20 @@ export class CodexSession extends EventEmitter implements AgentSession {
         this.parser.handleLine(line);
     }
 
+    private closeRelay(): void {
+        this.relay?.dispose();
+        this.relay = undefined;
+    }
+
     cancel(): void {
         this.cancelled = true;
+        this.closeRelay();
         this.current?.kill("SIGINT");
     }
 
     dispose(): void {
         this.disposed = true;
+        this.closeRelay();
         this.current?.kill();
         this.current = undefined;
         this.removeAllListeners();

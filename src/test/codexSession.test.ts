@@ -12,7 +12,6 @@ import {
     mcpHttpWrapperPath,
 } from "../adapters/codex/codexMcpConfig";
 import { CodexSession, codexModelArgs, codexPromptArgs } from "../adapters/codex/session";
-import * as codexMcp from "../adapters/codex/sufficitMcp";
 import { looksInjected } from "../adapters/codex/transcript";
 import type { AgentEvent } from "../adapters/types";
 import { buildReasoningMenuOptions } from "../ui/reasoningOptions";
@@ -223,7 +222,6 @@ test("Codex delivers the final response when stdout drains after process exit", 
         kill: () => true,
     });
     t.mock.method(childProcess, "spawn", () => child as unknown as childProcess.ChildProcess);
-    t.mock.method(codexMcp, "syncCodexSufficitMcp", () => Promise.resolve(undefined));
     const session = new CodexSession(
         {
             executable: "codex",

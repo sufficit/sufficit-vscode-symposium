@@ -323,6 +323,10 @@ export class SufficitAuth {
         return this.tokens.getAccessToken(forceRefresh);
     }
 
+    getAccessGrant(forceRefresh = false) {
+        return this.tokens.getAccessGrant(forceRefresh);
+    }
+
     /** Why the provider's last rejection could not be recovered (for error cards). */
     describeAuthFailure(): string {
         return describeSufficitAuthFailure(this.tokens.lastRefreshOutcome());

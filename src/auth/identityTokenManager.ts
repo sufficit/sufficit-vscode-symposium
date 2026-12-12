@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { SharedIdentityTokenStore, sharedIdentityTokenStore } from "./tokenStore";
 import {
@@ -11,6 +12,8 @@ import {
     IDENTITY_PROFILE_KEY as PROFILE_KEY,
     IDENTITY_SECRET_KEY as SECRET_KEY,
     Discovery,
+    AccessGrant,
+    OAuthTokenResponse,
     StoredTokens,
 } from "./identityTypes";
 import { hasRequestedIdentityScopes } from "./identityScopes";
@@ -22,14 +25,7 @@ import {
 } from "./identityRefreshOutcome";
 import { showExpiredSessionNotice, showScopeUpgradeNotice } from "./identitySessionNotices";
 
-export interface OAuthTokenResponse {
-    access_token?: string;
-    token_type?: string;
-    expires_in?: number;
-    refresh_token?: string;
-    scope?: string;
-    id_token?: string;
-}
+export type { OAuthTokenResponse } from "./identityTypes";
 
 interface IdentityTokenManagerOptions {
     context: vscode.ExtensionContext;
@@ -91,14 +87,14 @@ export class IdentityTokenManager {
         response: OAuthTokenResponse,
         fallbackScope = this.options.scope(),
         sharedLockHeld = false,
+        previous?: StoredTokens,
     ): Promise<StoredTokens> {
         const tokens: StoredTokens = {
+            loginId: previous ? previous.loginId : randomUUID(),
             accessToken: response.access_token ?? "",
             refreshToken: response.refresh_token,
             idToken: response.id_token,
-            // Some compliant token endpoints omit scope when it is unchanged.
-            // Persist the requested/granted value so future scope upgrades can
-            // invalidate only legacy sessions instead of causing opaque 403s.
+            // A refresh response may omit an unchanged scope.
             scope: response.scope?.trim() || fallbackScope,
             expiresAtMs: Date.now() + (response.expires_in ?? 3600) * 1000,
         };
@@ -126,6 +122,10 @@ export class IdentityTokenManager {
     }
 
     async getAccessToken(forceRefresh = false): Promise<string | null> {
+        return (await this.getAccessGrant(forceRefresh))?.accessToken ?? null;
+    }
+
+    async getAccessGrant(forceRefresh = false): Promise<AccessGrant | null> {
         const tokens = await this.readTokens();
         if (!tokens) {
             return null;
@@ -136,12 +136,12 @@ export class IdentityTokenManager {
         }
         if (!forceRefresh && Date.now() < tokens.expiresAtMs - 60_000) {
             this.expiredNoticeShown = false;
-            return tokens.accessToken;
+            return { accessToken: tokens.accessToken, loginId: tokens.loginId };
         }
 
         const refreshed = await this.refreshOnce(forceRefresh);
         if (refreshed) {
-            return refreshed.accessToken;
+            return { accessToken: refreshed.accessToken, loginId: refreshed.loginId };
         }
         // Another code-server window may have completed a rotating refresh
         // while this request was waiting. Never erase that newer shared token.
@@ -152,10 +152,9 @@ export class IdentityTokenManager {
             forceRefresh,
         );
         if (fallback) {
-            return fallback;
+            return { accessToken: fallback, loginId: latest?.loginId };
         }
-        // A forced refresh follows a provider rejection. Its old, unexpired
-        // token is not a recovery result, even if the OAuth refresh failed.
+        // Never reuse a rejected token, even if it has not expired.
         if (
             forceRefresh &&
             latest &&
@@ -316,6 +315,7 @@ export class IdentityTokenManager {
                     ),
                     current.scope ?? this.options.scope(),
                     this.useSharedTokenStore,
+                    current,
                 );
                 this.expiredNoticeShown = false;
                 this.record({ result: "refreshed", status: response.status });

@@ -76,6 +76,45 @@ Chat remoto usa o WebSocket autenticado `GET /ahp` e os métodos AHP
 `GET /bridge/diagnostics`. As antigas rotas HTTP/SSE de sessão devem responder
 `404`; token em query string deve responder `401`.
 
+## 5. Renovação do MCP no Codex
+
+Com Node.js 22, execute os testes locais sem usar uma conta real.
+
+```bash
+npm run compile:test
+node --require ./test/register-vscode-stub.cjs --test out/test/codexMcpRelay.test.js out/test/cliLocalMcpArgs.test.js out/test/identityRevokedRefresh.test.js
+```
+
+O Symposium cria um endereço local por execução do Codex. A extensão consulta
+o token atual a cada chamada e mantém o login, o emissor e a conversa daquela
+execução. Um HTTP 401 permite uma única nova tentativa com outro token do
+mesmo login. Erros de conexão e de permissão não repetem a chamada.
+
+Para diagnósticos no processo filho, prefira as ferramentas MCP nativas.
+Se um script precisar do transporte HTTP, use o endereço de
+`SYMPOSIUM_SUFFICIT_MCP_URL` ou `SYMPOSIUM_SUFFICIT_IDENTITY_MCP_URL` com
+`SYMPOSIUM_SUFFICIT_MCP_RELAY_TOKEN` como bearer apenas no loopback.
+Nunca grave a credencial nem a envie diretamente aos serviços remotos.
+O endereço de memória só existe quando a conversa já tem um ID permanente.
+O endereço e a credencial deixam de funcionar ao encerrar o turno.
+
+## Renovação do Genius
+
+```bash
+npm run compile:test
+node --require ./test/register-vscode-stub.cjs --test out/test/genius*.test.js
+```
+
+O Symposium abre um canal local autenticado por comando de execução ou
+consulta de modelos. A CLI e o serviço residente atualizados usam
+`GENIUS_CLI_TOKEN_BROKER` para buscar o token do mesmo login durante o turno.
+O login próprio do Genius tem prioridade. Versões antigas recebem apenas o
+benefício do token inicial em `GENIUS_CLI_ACCESS_TOKEN`.
+
+Os testes usam credenciais fictícias e cobrem renovação, troca de conta,
+requisições simultâneas e encerramento do canal. O token de renovação fica
+no Symposium. Nunca registre as variáveis de autenticação do processo.
+
 ## Segurança
 
 - Bridge **off** por padrão. Bind `127.0.0.1`. Token obrigatório (401 sem ele).

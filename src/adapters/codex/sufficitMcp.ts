@@ -13,6 +13,7 @@ import {
     currentSufficitIdentityMcpUrl,
     resolveSufficitMcpToken,
     setSufficitMcpTokenProvider,
+    type SufficitMcpTokenProvider,
 } from "../sufficitMcp";
 
 export {
@@ -26,7 +27,7 @@ export {
 export const SUFFICIT_MCP_SOURCE_ID = "vscode-codex";
 
 export function setCodexSufficitTokenProvider(
-    provider: ((forceRefresh?: boolean) => Promise<string | null>) | undefined,
+    provider: SufficitMcpTokenProvider | undefined,
 ): void {
     setSufficitMcpTokenProvider(provider);
 }

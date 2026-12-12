@@ -1,4 +1,5 @@
 /** Shared authenticated MCP contract used by the CLI adapters. */
+import type { AccessGrant } from "../auth/identityTypes";
 
 export const SUFFICIT_MCP_SERVER = "sufficit_ai";
 export const SUFFICIT_MCP_URL = "https://ai.sufficit.com.br/mcp";
@@ -11,7 +12,9 @@ export const SUFFICIT_MCP_ORIGIN_HEADER = "X-SYMPOSIUM-GUARDRAIL-ORIGIN";
 export const SUFFICIT_MCP_PERMISSION_HEADER = "X-SYMPOSIUM-PERMISSION-MODE";
 
 export type GuardrailOrigin = "user-approved" | "agent-requested";
-export type SufficitMcpTokenProvider = (forceRefresh?: boolean) => Promise<string | null>;
+export type SufficitMcpTokenProvider = (
+    forceRefresh?: boolean,
+) => Promise<string | AccessGrant | null>;
 
 let tokenProvider: SufficitMcpTokenProvider | undefined;
 let identityMcpUrl = SUFFICIT_IDENTITY_MCP_URL;
@@ -42,8 +45,13 @@ export function setSufficitMcpTokenProvider(provider: SufficitMcpTokenProvider |
 }
 
 export async function resolveSufficitMcpToken(forceRefresh = false): Promise<string | null> {
+    return (await resolveSufficitMcpGrant(forceRefresh))?.accessToken ?? null;
+}
+
+export async function resolveSufficitMcpGrant(forceRefresh = false): Promise<AccessGrant | null> {
     try {
-        return (await tokenProvider?.(forceRefresh)) ?? null;
+        const value = await tokenProvider?.(forceRefresh);
+        return typeof value === "string" ? { accessToken: value } : (value ?? null);
     } catch {
         return null;
     }
@@ -106,13 +114,24 @@ export function buildSufficitMcpServer(
         url: SUFFICIT_MCP_URL,
         headers: {
             Authorization: `Bearer ${token}`,
-            "X-MEMORY-CONTEXT-ID": SUFFICIT_MCP_CONTEXT_ID,
-            "X-MEMORY-SOURCE-ID": sourceId,
-            [SUFFICIT_MCP_SESSION_HEADER]: sessionId.trim(),
-            [SUFFICIT_MCP_ORIGIN_HEADER]: origin,
-            ...(permission ? { [SUFFICIT_MCP_PERMISSION_HEADER]: permission } : {}),
+            ...sufficitMcpHeaders(sessionId, sourceId, origin, permission),
         },
         timeoutMs: 60000,
+    };
+}
+
+export function sufficitMcpHeaders(
+    sessionId: string,
+    sourceId: string,
+    origin: GuardrailOrigin = "agent-requested",
+    permission?: string,
+): Record<string, string> {
+    return {
+        "X-MEMORY-CONTEXT-ID": SUFFICIT_MCP_CONTEXT_ID,
+        "X-MEMORY-SOURCE-ID": sourceId,
+        [SUFFICIT_MCP_SESSION_HEADER]: sessionId.trim(),
+        [SUFFICIT_MCP_ORIGIN_HEADER]: origin,
+        ...(permission ? { [SUFFICIT_MCP_PERMISSION_HEADER]: permission } : {}),
     };
 }
 

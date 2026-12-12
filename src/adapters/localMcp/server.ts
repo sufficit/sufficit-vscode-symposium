@@ -6,9 +6,9 @@
  * listener is loopback-only on an ephemeral port, and every request needs a
  * per-process random bearer token. Disposing the server removes every trace.
  */
-import * as crypto from "node:crypto";
-import * as http from "node:http";
-import type { AddressInfo } from "node:net";
+import type * as http from "node:http";
+import { BodyTooLarge, McpLoopback, readBody, type LocalMcpEndpoint } from "./loopback";
+export type { LocalMcpEndpoint } from "./loopback";
 
 export const LOCAL_MCP_SESSION_HEADER = "X-SYMPOSIUM-SESSION-ID";
 
@@ -24,14 +24,7 @@ export interface LocalMcpTool {
     run(args: Record<string, unknown>, ctx: LocalMcpCallContext): string | Promise<string>;
 }
 
-export interface LocalMcpEndpoint {
-    url: string;
-    token: string;
-}
-
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const MAX_BODY_BYTES = 1024 * 1024;
-
 type RpcId = string | number | null;
 interface RpcReply {
     jsonrpc: "2.0";
@@ -49,14 +42,8 @@ class RpcError extends Error {
     }
 }
 
-class BodyTooLarge extends Error {}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function digest(value: string): Buffer {
-    return crypto.createHash("sha256").update(value).digest();
 }
 
 function send(
@@ -74,96 +61,29 @@ function send(
     );
 }
 
-function readBody(req: http.IncomingMessage): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        req.on("data", (chunk: Buffer) => {
-            size += chunk.length;
-            if (size > MAX_BODY_BYTES) {
-                // Stop buffering; the caller answers 413 and then drops the socket.
-                req.pause();
-                reject(new BodyTooLarge());
-                return;
-            }
-            chunks.push(chunk);
-        });
-        req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-        req.on("error", reject);
-    });
-}
-
 export class LocalMcpServer {
-    private server: http.Server | undefined;
-    private tokenDigest: Buffer | undefined;
-    private port = 0;
+    private readonly loopback: McpLoopback;
 
     constructor(
         private readonly tools: readonly LocalMcpTool[],
         private readonly log: (message: string) => void = () => undefined,
         private readonly version = "0.0.0",
-    ) {}
+    ) {
+        this.loopback = new McpLoopback((req, res) => void this.handle(req, res), log);
+    }
 
-    /** Starts listening on 127.0.0.1:<ephemeral> and returns the connection details. */
     async start(): Promise<LocalMcpEndpoint> {
-        if (this.server) {
-            throw new Error("local MCP server already started");
-        }
-        const token = crypto.randomBytes(32).toString("hex");
-        const server = http.createServer((req, res) => void this.handle(req, res));
-        await new Promise<void>((resolve, reject) => {
-            server.once("error", reject);
-            server.listen(0, "127.0.0.1", () => {
-                server.off("error", reject);
-                resolve();
-            });
-        });
-        server.on("error", (error) => this.log(`[local-mcp] server error: ${error}`));
-        this.server = server;
-        this.tokenDigest = digest(token);
-        this.port = (server.address() as AddressInfo).port;
-        return { url: `http://127.0.0.1:${this.port}/mcp`, token };
+        const { url, token } = await this.loopback.start();
+        return { url: url + "/mcp", token };
     }
 
-    /** Stops listening, drops open connections and forgets the token. */
-    async dispose(): Promise<void> {
-        const server = this.server;
-        this.server = undefined;
-        this.tokenDigest = undefined;
-        if (!server) {
-            return;
-        }
-        await new Promise<void>((resolve) => {
-            server.close(() => resolve());
-            server.closeAllConnections();
-        });
-    }
-
-    private refusal(req: http.IncomingMessage): number | undefined {
-        // DNS-rebinding guard: only the literal loopback authority is served,
-        // and browsers (which always send Origin) are never legitimate callers.
-        const host = req.headers.host;
-        if (host !== `127.0.0.1:${this.port}` && host !== `localhost:${this.port}`) {
-            return 403;
-        }
-        if (req.headers.origin !== undefined) {
-            return 403;
-        }
-        const header = req.headers.authorization ?? "";
-        const supplied = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-        const expected = this.tokenDigest;
-        if (!expected || !crypto.timingSafeEqual(digest(supplied), expected)) {
-            return 401;
-        }
-        return undefined;
+    dispose(): Promise<void> {
+        return this.loopback.dispose();
     }
 
     private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
         try {
-            const refused = this.refusal(req);
-            if (refused) {
-                send(res, refused, { error: "forbidden" }, { "WWW-Authenticate": "Bearer" });
-            } else if (req.method !== "POST") {
+            if (req.method !== "POST") {
                 // No server-initiated stream and no session state to terminate.
                 send(res, 405, undefined, { Allow: "POST" });
             } else {

@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { ClaudeSession } from "../adapters/claude/session";
 import { CodexSession } from "../adapters/codex/session";
+import { setCodexSufficitTokenProvider } from "../adapters/codex/sufficitMcp";
 import { CopilotSession } from "../adapters/copilot/session";
 import { LOCAL_MCP_READ_SESSION_TOOL, setLocalMcpEndpoint } from "../adapters/localMcp/endpoint";
 import type { AgentEvent, AgentSession } from "../adapters/types";
@@ -145,5 +146,75 @@ test("Codex spawn registers the local MCP server through -c overrides only", asy
         assert.equal(argv.join(" ").includes(TOKEN), false);
         // Nothing is persisted in the user's Codex configuration.
         assert.equal(fs.existsSync(path.join(home, ".codex")), false);
+    });
+});
+
+test("one Codex process can call both before and after token rotation", async (t) => {
+    let token = "initial-access";
+    setCodexSufficitTokenProvider(() => Promise.resolve({ loginId: "login", accessToken: token }));
+    t.after(() => setCodexSufficitTokenProvider(undefined));
+    const calls: string[] = [];
+    const localFetch = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => {
+        const headers = new Headers(init.headers);
+        calls.push(headers.get("authorization") + " " + headers.get("x-symposium-session-id"));
+        token = "renewed-access";
+        return Promise.resolve(new Response("ok"));
+    });
+    await withTemporaryHome(async (dir, home) => {
+        const exe = path.join(dir, "codex.cjs");
+        fs.writeFileSync(
+            exe,
+            `#!/usr/bin/env node
+const fs = require("fs");
+const args = process.argv.slice(2);
+function value(key) {
+    const prefix = "mcp_servers.sufficit_ai." + key + "=";
+    return JSON.parse(args.find(a => a.startsWith(prefix)).slice(prefix.length));
+}
+process.stdin.resume();
+(async () => {
+    const url = value("url");
+    const bearer = process.env[value("bearer_token_env_var")];
+    if (!bearer || process.env.SYMPOSIUM_SUFFICIT_MCP_TOKEN || args.join(" ").includes(bearer)) throw Error();
+    if (url !== process.env.SYMPOSIUM_SUFFICIT_MCP_URL) throw Error();
+    for (let i=0;i<2;i++) {
+        const r=await fetch(url, {method:"POST", headers:{authorization:"Bearer "+bearer},body:"{}"});
+        if (await r.text() !== "ok") throw Error();
+    }
+    fs.writeFileSync("endpoint.txt",url);
+})().catch(()=>{process.exitCode=1});
+`,
+            { mode: 0o755 },
+        );
+        const session = new CodexSession(
+            {
+                executable: exe,
+                model: "",
+                reasoning: "default",
+                approvalPolicy: "never",
+                sandboxMode: "read-only",
+            },
+            {
+                cwd: dir,
+                guardrailSessionId: "new-1",
+                resumeSessionId: "durable",
+                env: { SYMPOSIUM_SUFFICIT_MCP_TOKEN: "stale" },
+            },
+        );
+        try {
+            const ended = turnEnd(session);
+            session.send("hello");
+            await ended;
+            assert.deepEqual(calls, [
+                "Bearer initial-access durable",
+                "Bearer renewed-access durable",
+            ]);
+            const url = fs.readFileSync(path.join(dir, "endpoint.txt"), "utf8");
+            await assert.rejects(localFetch(url));
+            assert.equal(fs.existsSync(path.join(home, ".codex")), false);
+        } finally {
+            session.dispose();
+        }
     });
 });

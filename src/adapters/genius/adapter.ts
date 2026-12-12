@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { EmptyAdapterUsage } from "../quotaCache";
-import { resolveSufficitMcpToken } from "../sufficitMcp";
+import { geniusEnvironment, startGeniusAccess } from "./delegatedAccess";
 import type {
     AgentAdapter,
     AgentSession,
@@ -31,16 +31,12 @@ function isUuid(value: unknown): value is string {
 function queryCli(
     config: GeniusAdapterConfig,
     args: string[],
-    accessToken?: string | null,
+    access?: NodeJS.ProcessEnv,
     timeoutMs = 15_000,
 ): Promise<CliResponse> {
     return new Promise((resolve, reject) => {
-        const env = { ...process.env, ...config.env };
-        delete env.GENIUS_CLI_ACCESS_TOKEN;
-        delete env.GENIUS_CLI_MCP_SERVERS_JSON;
-        if (accessToken) env.GENIUS_CLI_ACCESS_TOKEN = accessToken;
         const child = spawn(resolveGeniusExecutable(config.executable), args, {
-            env,
+            env: { ...geniusEnvironment(config.env), ...access },
             stdio: ["ignore", "pipe", "pipe"],
         });
         let stdout = "";
@@ -255,8 +251,10 @@ export class GeniusAdapter implements AgentAdapter {
     ): Promise<{ models: string[]; labels: Record<string, string> }> {
         try {
             const config = this.getConfig();
-            const token = await (config.tokenProvider ?? resolveSufficitMcpToken)();
-            const response = await queryCli(config, ["models", "--json"], token);
+            const access = await startGeniusAccess(config.tokenProvider);
+            const response = await queryCli(config, ["models", "--json"], access?.env).finally(() =>
+                access?.dispose(),
+            );
             if (
                 response.type !== "models" ||
                 response.status !== "ok" ||

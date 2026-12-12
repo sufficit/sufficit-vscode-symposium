@@ -1,11 +1,11 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as readline from "node:readline";
 import type { AgentEvent, AgentSession, SessionStartOptions } from "../types";
-import { resolveSufficitMcpToken } from "../sufficitMcp";
+import type { SufficitMcpTokenProvider } from "../sufficitMcp";
 import { runQueueCommand, stopSession } from "./cliCommands";
 import { GeniusEventParser } from "./eventParser";
-import { resolveGeniusExecutable } from "./executable";
+import { geniusEnvironment, spawnGeniusExec } from "./delegatedAccess";
 import type { GeniusMcpServer } from "./mcpConfig";
 import { explicitPreset } from "./presetState";
 import { GENIUS_CONTINUATION_PROMPT } from "./cancellation";
@@ -14,13 +14,14 @@ export interface GeniusAdapterConfig {
     executable: string;
     model: string;
     env?: Record<string, string>;
-    tokenProvider?: () => Promise<string | null>;
+    tokenProvider?: SufficitMcpTokenProvider;
     contextWindows?: Record<string, number>;
     mcpServers?: () => GeniusMcpServer[];
 }
 
 interface ExecProcess {
     child: ChildProcessWithoutNullStreams;
+    closeAccess(): void;
     parser: GeniusEventParser;
     clientMessageId?: string;
     buffered: AgentEvent[];
@@ -37,7 +38,6 @@ interface ExecProcess {
 export class GeniusSession extends EventEmitter implements AgentSession {
     readonly backend = "genius";
     sessionId: string | undefined;
-    private current: ChildProcessWithoutNullStreams | undefined;
     private currentProcess: ExecProcess | undefined;
     private readonly prequeued = new Map<string, Promise<ExecProcess>>();
     private currentTurnId: string | undefined;
@@ -84,10 +84,9 @@ export class GeniusSession extends EventEmitter implements AgentSession {
     ): void {
         if (this.disposed) return;
         if (preamble !== undefined) this.continuationInstructions = [...preamble];
-        if (this.current) {
+        if (this.currentProcess) {
             const previousTurn = this.currentTurnId;
             this.stopHostTurn();
-            this.current = undefined;
             this.currentProcess = undefined;
             if (previousTurn) this.emitTurnEnd(previousTurn);
         } else if (this.currentTurnId) {
@@ -165,8 +164,10 @@ export class GeniusSession extends EventEmitter implements AgentSession {
                 instructions,
                 clientMessageId,
                 this.presetId,
+                turnId,
             );
             if (this.disposed || this.cancelled || this.currentTurnId !== turnId) {
+                process.closeAccess();
                 process.child.kill("SIGTERM");
                 return;
             }
@@ -182,33 +183,30 @@ export class GeniusSession extends EventEmitter implements AgentSession {
         instructions: string[],
         clientMessageId: string | undefined,
         presetId: string,
+        turnId?: string,
     ): Promise<ExecProcess> {
         const launchedRevision = this.presetRevision;
-        const token = await (this.config.tokenProvider ?? resolveSufficitMcpToken)();
         const args = ["exec", "--input-json", "--json"];
         if (this.sessionId) args.push("--resume", this.sessionId);
         if (presetId) args.push("--preset", presetId);
-        const env = { ...process.env, ...this.config.env, ...this.options.env };
-        delete env.GENIUS_CLI_ACCESS_TOKEN;
-        delete env.GENIUS_CLI_MCP_SERVERS_JSON;
-        if (token) env.GENIUS_CLI_ACCESS_TOKEN = token;
-        const servers = (this.config.mcpServers?.() ?? []).map((server) =>
-            server.transport === "stdio"
-                ? { ...server, workingDirectory: this.options.cwd }
-                : server,
+        const { child, closeAccess } = await spawnGeniusExec(
+            this.config.executable,
+            args,
+            this.options.cwd,
+            geniusEnvironment(this.config.env, this.options.env),
+            this.config.mcpServers?.() ?? [],
+            this.config.tokenProvider,
+            () =>
+                this.disposed ||
+                (turnId !== undefined && (this.currentTurnId !== turnId || this.cancelled)),
         );
-        if (servers.length > 0) env.GENIUS_CLI_MCP_SERVERS_JSON = JSON.stringify(servers);
-        const child = spawn(resolveGeniusExecutable(this.config.executable), args, {
-            cwd: this.options.cwd,
-            env,
-            stdio: ["pipe", "pipe", "pipe"],
-        });
         let confirmAccepted!: () => void;
         const accepted = new Promise<void>((resolve) => {
             confirmAccepted = resolve;
         });
         const running: ExecProcess = {
             child,
+            closeAccess,
             parser: undefined!,
             clientMessageId,
             buffered: [],
@@ -290,7 +288,6 @@ export class GeniusSession extends EventEmitter implements AgentSession {
     }
 
     private activate(running: ExecProcess, turnId: string): void {
-        this.current = running.child;
         this.currentProcess = running;
         running.activeTurnId = turnId;
         for (const event of running.buffered) this.emit("event", event);
@@ -300,7 +297,6 @@ export class GeniusSession extends EventEmitter implements AgentSession {
 
     private finish(running: ExecProcess): void {
         if (this.currentProcess !== running || !running.activeTurnId) return;
-        this.current = undefined;
         this.currentProcess = undefined;
         if (this.disposed) return;
         if (!this.cancelled && !this.reportedError && !running.parser.sawError) {
@@ -340,7 +336,7 @@ export class GeniusSession extends EventEmitter implements AgentSession {
             {
                 executable: this.config.executable,
                 cwd: this.options.cwd,
-                env: { ...process.env, ...this.config.env, ...this.options.env },
+                env: geniusEnvironment(this.config.env, this.options.env),
             },
             action,
             this.sessionId,
@@ -352,12 +348,13 @@ export class GeniusSession extends EventEmitter implements AgentSession {
     cancel(): void {
         if (!this.currentTurnId) return;
         this.cancelled = true;
-        if (this.current) this.stopHostTurn();
+        if (this.currentProcess) this.stopHostTurn();
         else this.emitTurnEnd(this.currentTurnId);
     }
 
     private stopHostTurn(): void {
-        const target = this.current;
+        this.currentProcess?.closeAccess();
+        const target = this.currentProcess?.child;
         if (!this.sessionId) {
             target?.kill("SIGINT");
             return;
@@ -366,7 +363,7 @@ export class GeniusSession extends EventEmitter implements AgentSession {
             {
                 executable: this.config.executable,
                 cwd: this.options.cwd,
-                env: { ...process.env, ...this.config.env, ...this.options.env },
+                env: geniusEnvironment(this.config.env, this.options.env),
             },
             this.sessionId,
             () => target?.kill("SIGINT"),
@@ -375,16 +372,23 @@ export class GeniusSession extends EventEmitter implements AgentSession {
 
     dispose(): void {
         this.disposed = true;
-        for (const id of this.prequeued.keys()) this.removePrequeued(id);
-        this.current?.kill("SIGTERM");
-        this.current = undefined;
+        this.currentProcess?.closeAccess();
+        for (const [id, pending] of this.prequeued) {
+            void pending.then(
+                (p) => p.closeAccess(),
+                () => undefined,
+            );
+            this.removePrequeued(id);
+        }
+        this.currentProcess?.child.kill("SIGTERM");
+        this.currentProcess = undefined;
         this.removeAllListeners();
     }
 
     private failTurn(message: string, turnId: string): void {
         this.reportedError = true;
         this.emit("event", { kind: "error", message, retryable: false } satisfies AgentEvent);
-        if (!this.current) this.emitTurnEnd(turnId);
+        if (!this.currentProcess) this.emitTurnEnd(turnId);
     }
 
     private emitTurnEnd(turnId: string): void {
