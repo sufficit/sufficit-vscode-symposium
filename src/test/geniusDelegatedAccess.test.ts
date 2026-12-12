@@ -117,17 +117,20 @@ test("Genius CLI reads renewed access in one child and loses it on exit", async 
         GENIUS_CLI_TOKEN_BROKER: "old",
         GENIUS_CLI_ACCESS_TOKEN: "old",
         GENIUS_CLI_MCP_SERVERS_JSON: "old",
+        GENIUS_CLI_CLIENT: "old",
         [SUFFICIT_MCP_TOKEN_ENV]: "old",
     });
     for (const name of [
         "GENIUS_CLI_TOKEN_BROKER",
         "GENIUS_CLI_ACCESS_TOKEN",
         "GENIUS_CLI_MCP_SERVERS_JSON",
+        "GENIUS_CLI_CLIENT",
         SUFFICIT_MCP_TOKEN_ENV,
     ])
         assert.equal(env[name], undefined);
     let reads = 0;
     const script = `
+        if(process.env.GENIUS_CLI_CLIENT !== "symposium") process.exit(2);
         const descriptor=process.env.GENIUS_CLI_TOKEN_BROKER;
         const [port,key]=descriptor.split(":");
         if(process.argv.includes(descriptor)||process.env.SYMPOSIUM_SUFFICIT_MCP_TOKEN) process.exit(1);
