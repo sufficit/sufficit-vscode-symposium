@@ -19,6 +19,7 @@ export function geniusEnvironment(
     delete env.GENIUS_CLI_ACCESS_TOKEN;
     delete env.GENIUS_CLI_TOKEN_BROKER;
     delete env.GENIUS_CLI_MCP_SERVERS_JSON;
+    delete env.GENIUS_CLI_CLIENT;
     return env;
 }
 
@@ -121,7 +122,7 @@ export async function spawnGeniusExec(
         if (stopped()) throw new Error("Genius turn ended during authentication");
         const child = spawn(resolveGeniusExecutable(executable), args, {
             cwd,
-            env: { ...env, ...access?.env },
+            env: { ...env, ...access?.env, GENIUS_CLI_CLIENT: "symposium" },
             stdio: ["pipe", "pipe", "pipe"],
         });
         child.once("error", closeAccess);
