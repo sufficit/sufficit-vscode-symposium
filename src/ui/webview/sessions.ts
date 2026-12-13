@@ -3,6 +3,7 @@ import { postMessage, saved, saveState } from "./vscode";
 import { sessionsList } from "./dom";
 import { sessions, sessionsLoaded, showArchived, sessionGroupBy } from "./state";
 import { svgIcon } from "./icons";
+import { imageSource } from "./imageSource";
 import { bucket } from "./format";
 import { t } from "./i18n";
 // Filter persistence / matching / sorting / menu live in sessionFilters.ts;
@@ -126,9 +127,11 @@ export function renderAccount(profile?: AccountProfile | null): void {
     }
     el.textContent = "";
     if (profile && (profile.name || profile.email)) {
-        if (profile.picture) {
+        const picture = imageSource(profile.picture);
+        if (picture) {
             const img = document.createElement("img");
-            img.setAttribute("src", profile.picture);
+            img.referrerPolicy = "no-referrer";
+            img.src = picture;
             img.alt = "";
             el.appendChild(img);
         } else {

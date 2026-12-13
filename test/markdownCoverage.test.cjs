@@ -152,3 +152,11 @@ test("markdown coverage: requires activity timestamps even for unindexed records
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test("markdown coverage: parses attributes without manufacturing links from comments", async () => {
+    const { destinations } = await load();
+    const html = '<div><a title="1 > 0" href="real.md">ok</a>' +
+        '<!-- <a href="hidden.md"> --><code><a href="code.md"></a></code>' +
+        '<a data-href="wrong.md"></a><a href=last.md>last</a></div>';
+    assert.deepEqual(destinations(html), ["real.md", "last.md"]);
+});

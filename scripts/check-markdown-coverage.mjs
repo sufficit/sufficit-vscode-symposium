@@ -19,6 +19,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
+import { parseFragment } from "parse5";
 
 export const ENTRYPOINT = "README.md";
 export const IGNORE_FILE = ".markdown-coverage-ignore";
@@ -26,9 +27,6 @@ const ACTIVITY_PATH = "docs/activities/";
 const ACTIVITY_NAME = /^\d{12}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 
 const EXTERNAL = /^(?:[a-z][a-z\d+.-]*:|\/\/|[?#])/i;
-const COMMENT = /<!--[\s\S]*?-->/g;
-const PRE = /<(pre|code)\b[\s\S]*?<\/\1>/gi;
-const ANCHOR_HREF = /<a\s[^>]*?href\s*=\s*["']([^"']*)["']/gi;
 const parser = new MarkdownIt("commonmark");
 
 /** Link destinations a CommonMark renderer would produce, excluding images and code. */
@@ -42,8 +40,19 @@ export function destinations(content) {
             else if (child.type === "html_inline") html.push(child.content);
         }
     }
-    const markup = html.join("").replace(COMMENT, "").replace(PRE, "");
-    for (const match of markup.matchAll(ANCHOR_HREF)) hrefs.push(match[1]);
+    // Parse the fragment once. Removing comments from a string can create new tags.
+    const pending = html.length ? [parseFragment(html.join("\n"))] : [];
+    while (pending.length) {
+        const node = pending.pop();
+        if (node.tagName === "code" || node.tagName === "pre") continue;
+        if (node.tagName === "a") {
+            const href = node.attrs.find((attr) => attr.name === "href");
+            if (href) hrefs.push(href.value);
+        }
+        if (node.childNodes) {
+            for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]);
+        }
+    }
     return hrefs;
 }
 

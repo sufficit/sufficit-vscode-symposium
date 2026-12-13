@@ -1,5 +1,7 @@
 /** HTTP/JSON helpers shared by the Sufficit OAuth flows. */
 
+import { htmlText } from "../net/htmlText";
+
 const TRANSIENT_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 export class OAuthHttpError extends Error {
@@ -19,17 +21,7 @@ export function isTransientOAuthStatus(status: number): boolean {
 }
 
 function responsePreview(body: string): string {
-    return body
-        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/&nbsp;/gi, " ")
-        .replace(/&lt;/gi, "<")
-        .replace(/&gt;/gi, ">")
-        .replace(/&amp;/gi, "&")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 160);
+    return htmlText(body).text.replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
 /**

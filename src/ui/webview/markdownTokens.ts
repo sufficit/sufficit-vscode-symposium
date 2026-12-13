@@ -28,14 +28,6 @@ export function isExternalMarkdownLink(href: string): boolean {
     return /^(https?|mailto|vscode):/i.test(href);
 }
 
-export function isRemoteMarkdownImage(href: string): boolean {
-    return /^https?:/i.test(href);
-}
-
-export function isInlineMarkdownImage(href: string): boolean {
-    return /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif);base64,/i.test(href);
-}
-
 export function isLocalMarkdownTarget(href: string): boolean {
     if (!href || href.startsWith("#")) {
         return false;

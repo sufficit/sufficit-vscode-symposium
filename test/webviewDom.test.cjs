@@ -1476,3 +1476,50 @@ test("Genius user cancellation does not create a Continue or Retry action", () =
     assert.equal([...error.querySelectorAll("button")].some((b) => /Continue|Continuar|Retry/.test(b.textContent)), false);
     h.dom.window.close();
 });
+
+test("account avatars use a canonical HTTPS image or initials", () => {
+    const h = createHarness();
+    try {
+        const footer = h.document.querySelector("#accountFooter");
+        for (const picture of ["data:text/plain;base64,AQID", "https://user@example.test/a", "file:///tmp/image.png", "https://", "http://example.test/a"]) {
+            h.deliver({ type: "account", profile: { name: "Ada", picture } });
+            assert.equal(footer.querySelector("img"), null);
+            assert.equal(footer.querySelector(".acc-ico").textContent, "A");
+        }
+        h.deliver({ type: "account", profile: { name: "Ada", picture: "https://EXAMPLE.test/photo.jpg" } });
+        assert.equal(footer.querySelector("img").src, "https://example.test/photo.jpg");
+        assert.equal(footer.querySelector("img").referrerPolicy, "no-referrer");
+    } finally {
+        h.dom.window.close();
+    }
+});
+
+test("Markdown images load only canonical HTTPS and raster data URLs", () => {
+    const h = createHarness();
+    try {
+        h.deliver(meta("alpha", "luna"));
+        const urls = [
+            "https://EXAMPLE.test/image.png?size=24",
+            "data:image/png;base64,AQID",
+            "data:image/svg+xml;base64,AQID",
+            "data:image/png;base64,not-base64!",
+            "https://user:pass@example.test/picture",
+            "http://example.test/picture",
+            "https://",
+            "//example.test/other",
+        ];
+        h.deliver({
+            type: "history",
+            carried: true,
+            messages: [{ role: "assistant", text: urls.map(url => "![image](" + url + ")").join("\n\n") }],
+        });
+        const images = [...h.document.querySelectorAll(".mdImage img")];
+        assert.equal(images.length, urls.length);
+        assert.equal(images[0].src, "https://example.test/image.png?size=24");
+        assert.equal(images[1].src, urls[1]);
+        for (const image of images.slice(2)) assert.equal(image.hasAttribute("src"), false);
+        assert.equal(h.sent.some(m => m.type === "resolve-markdown-image"), false);
+    } finally {
+        h.dom.window.close();
+    }
+});

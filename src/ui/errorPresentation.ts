@@ -1,3 +1,4 @@
+import { htmlText } from "../net/htmlText";
 import { isUnavailableAudioInput } from "../adapters/transientError";
 
 /**
@@ -12,20 +13,6 @@ export interface ErrorPresentation {
 }
 
 const MAX_TECHNICAL_DETAIL_LENGTH = 512;
-
-function decodeHtmlEntities(value: string): string {
-    return value
-        .replace(/&nbsp;/gi, " ")
-        .replace(/&amp;/gi, "&")
-        .replace(/&lt;/gi, "<")
-        .replace(/&gt;/gi, ">")
-        .replace(/&quot;/gi, '"')
-        .replace(/&#39;/gi, "'")
-        .replace(/&#(\d+);/g, (_match, code: string) => {
-            const value = Number(code);
-            return Number.isFinite(value) ? String.fromCodePoint(value) : "";
-        });
-}
 
 /** Keeps gateway maintenance pages out of the conversation while preserving a useful clue. */
 function compactTechnicalDetail(message: unknown): string {
@@ -42,17 +29,8 @@ function compactTechnicalDetail(message: unknown): string {
     }
 
     const status = /\bHTTP\s+\d{3}(?:\s+[A-Za-z][^<\n\r]{0,100})?/i.exec(raw)?.[0]?.trim();
-    const title = decodeHtmlEntities(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(raw)?.[1] || "")
-        .replace(/\s+/g, " ")
-        .trim();
-    const visible = decodeHtmlEntities(
-        raw
-            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-            .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-            .replace(/<[^>]*>/g, " "),
-    )
-        .replace(/\s+/g, " ")
-        .trim();
+    const { title, text } = htmlText(raw);
+    const visible = text.replace(/\s+/g, " ").trim();
     const descriptor = title || visible || "provider returned an HTML error page";
     const withoutStatus = status ? descriptor.replace(status, "").trim() : descriptor;
     const result = [status, withoutStatus].filter(Boolean).join(" — ");

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { htmlText } from "../../net/htmlText";
 import { settleWithin } from "../../infrastructure/vscode/commandDeadline";
 import {
     ensureScaffold,
@@ -57,7 +58,7 @@ async function runWebTool(
     });
     const contentType = response.headers.get("content-type") || "";
     const raw = await response.text();
-    const body = /html/i.test(contentType) ? htmlToText(raw) : raw;
+    const body = /html/i.test(contentType) ? htmlText(raw).text : raw;
     return JSON.stringify({
         url,
         status: response.status,
@@ -96,21 +97,4 @@ function runBootstrapTool(
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text.endsWith("\n") ? text : text + "\n", "utf8");
     return JSON.stringify({ ok: true, key, path: file, bytes: Buffer.byteLength(text) });
-}
-
-function htmlToText(html: string): string {
-    return html
-        .replace(/<script[\s\S]*?<\/script>/gi, " ")
-        .replace(/<style[\s\S]*?<\/style>/gi, " ")
-        .replace(/<!--[\s\S]*?-->/g, " ")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/&nbsp;/g, " ")
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/[ \t\f\r]+/g, " ")
-        .replace(/\n\s*\n\s*\n+/g, "\n\n")
-        .trim();
 }

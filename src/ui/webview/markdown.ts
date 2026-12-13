@@ -2,14 +2,13 @@
 import { postMessage } from "./vscode";
 import { codeBlock, tagBlock, codexTagStart } from "./markdownCode";
 import { mermaidBlock } from "./mermaid";
+import { imageLink, inlineImage } from "./imageSource";
 import { bindMarkdownTarget } from "./markdownLinks";
 export { copyText } from "./markdownCode";
 import {
     inlineTokenRegex,
     isExternalMarkdownLink,
-    isInlineMarkdownImage,
     isLocalMarkdownTarget,
-    isRemoteMarkdownImage,
     parseMarkdownLinkToken,
 } from "./markdownTokens";
 // ---- minimal, safe markdown → DOM (no innerHTML of untrusted text) ----
@@ -227,8 +226,9 @@ export function resolveMarkdownImage(id: string, dataUrl?: string, error?: strin
     }
     pendingMarkdownImages.delete(id);
     clearTimeout(pending.timer);
-    if (dataUrl && isInlineMarkdownImage(dataUrl)) {
-        pending.image.src = dataUrl;
+    const preview = inlineImage(dataUrl);
+    if (preview) {
+        pending.image.src = preview;
         return;
     }
     pending.fallback.classList.add("error");
@@ -236,9 +236,9 @@ export function resolveMarkdownImage(id: string, dataUrl?: string, error?: strin
 }
 
 function markdownImage(label: string, href: string): HTMLElement {
-    const local = isLocalMarkdownTarget(href);
-    const remote = isRemoteMarkdownImage(href);
-    const inlineData = isInlineMarkdownImage(href);
+    const local = isLocalMarkdownTarget(href) && !href.startsWith("//");
+    const remote = imageLink(href);
+    const source = remote?.startsWith("https://") ? remote : inlineImage(href);
     const figure = document.createElement("span");
     figure.className = "mdImage";
     const action = document.createElement(local ? "button" : remote ? "a" : "span");
@@ -249,13 +249,14 @@ function markdownImage(label: string, href: string): HTMLElement {
         action.setAttribute("title", `Open ${href}`);
         action.setAttribute("aria-label", `Open image: ${accessibleLabel}`);
     } else if (remote) {
-        action.setAttribute("title", href);
+        action.setAttribute("title", remote);
     }
     if (local || remote) {
         bindMarkdownTarget(action, href, local ? "file" : "link");
     }
     const image = document.createElement("img");
     image.alt = accessibleLabel;
+    image.referrerPolicy = "no-referrer";
     // Hidden lazy images do not load until visible, but load is what reveals them.
     image.loading = "eager";
     image.hidden = true;
@@ -291,9 +292,9 @@ function markdownImage(label: string, href: string): HTMLElement {
         }, 15_000);
         pendingMarkdownImages.set(id, { image, fallback, detail, timer });
         postMessage({ type: "resolve-markdown-image", id, path: href });
-    } else if (remote || inlineData) {
-        image.src = href;
-    } else {
+    } else if (source) {
+        image.src = source;
+    } else if (!remote) {
         fallback.classList.add("error");
         detail.textContent = "Unsupported image destination";
     }
