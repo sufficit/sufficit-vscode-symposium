@@ -126,7 +126,9 @@ export function shouldRestartClaudeMcp(
         const token = currentSufficitMcpToken();
         if (!token || currentSufficitRelayUrl() !== spawned.relay.url) return true;
         const ready = buildSufficitMcpServer(token, sessionId, "vscode-claude", origin, permission);
-        return ready ? spawned.guardrailSessionId !== sessionId?.trim() : !!spawned.guardrailSessionId;
+        return ready
+            ? spawned.guardrailSessionId !== sessionId?.trim()
+            : !!spawned.guardrailSessionId;
     }
     return shouldRestartSufficitMcp(
         currentSufficitMcpToken(),

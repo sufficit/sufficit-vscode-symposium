@@ -65,7 +65,10 @@ test("Claude reaches the Sufficit MCPs through the relay with the current token"
     assert.ok(!file.includes("spawned"), "the OAuth token must not be written to the config");
     assert.match(servers.sufficit_ai.url, /^http:\/\/127\.0\.0\.1:\d+\/ai\/[0-9a-f]{32}$/);
     assert.match(servers.sufficit_identity.url, /^http:\/\/127\.0\.0\.1:\d+\/identity$/);
-    assert.equal(servers.sufficit_ai.headers.Authorization, `Bearer \${${SUFFICIT_RELAY_TOKEN_ENV}}`);
+    assert.equal(
+        servers.sufficit_ai.headers.Authorization,
+        `Bearer \${${SUFFICIT_RELAY_TOKEN_ENV}}`,
+    );
 
     assert.equal(await (await post(servers.sufficit_ai.url)).text(), "ok");
     auth.token = "renewed"; // the extension refreshed while the CLI kept running

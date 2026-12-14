@@ -37,7 +37,12 @@ export async function startSufficitMcpRelay(log?: (message: string) => void): Pr
         const path = req.url ?? "";
         if (path === "/identity") {
             // Resolved per request so an issuer change applies without a respawn.
-            void forward(req, res, { url: currentSufficitIdentityMcpUrl(), headers: {} }, undefined);
+            void forward(
+                req,
+                res,
+                { url: currentSufficitIdentityMcpUrl(), headers: {} },
+                undefined,
+            );
             return;
         }
         const target = routes.get(path);
