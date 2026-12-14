@@ -3,6 +3,7 @@ import { setLiveTranscriptReader } from "../adapters/aiTools";
 import { setLocalMcpEndpoint } from "../adapters/localMcp/endpoint";
 import { LocalMcpServer } from "../adapters/localMcp/server";
 import { symposiumLocalTools } from "../adapters/localMcp/tools";
+import { startSufficitMcpRelay, stopSufficitMcpRelay } from "../adapters/sufficitRelay";
 import type { LiveSessions } from "../sessions/runtime";
 import { registerShutdownTask } from "./shutdown";
 
@@ -33,4 +34,13 @@ export async function registerSessionReading(
     }
     context.subscriptions.push({ dispose: () => setLocalMcpEndpoint(undefined) });
     registerShutdownTask(() => server.dispose());
+
+    // Claude reaches the Sufficit MCPs through this relay so a renewed Identity
+    // token reaches CLIs that are already running (static headers expire in 60 min).
+    try {
+        await startSufficitMcpRelay(log);
+    } catch (error) {
+        log(`[sufficit-relay] disabled: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    registerShutdownTask(() => stopSufficitMcpRelay());
 }

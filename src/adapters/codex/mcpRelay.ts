@@ -17,9 +17,15 @@ const RELAY_TOKEN = "SYMPOSIUM_SUFFICIT_MCP_RELAY_TOKEN";
 const AI_URL = "SYMPOSIUM_SUFFICIT_MCP_URL";
 const IDENTITY_URL = "SYMPOSIUM_SUFFICIT_IDENTITY_MCP_URL";
 
-interface Target {
+export interface Target {
     url: string;
     headers: Record<string, string>;
+}
+
+/** Login and issuer a relayed request must still match; undefined accepts the current login. */
+export interface RelayPin {
+    loginId: string | undefined;
+    identityUrl: string;
 }
 
 export interface CodexMcpRelay {
@@ -64,7 +70,7 @@ export async function startCodexMcpRelay(
             res.writeHead(404).end();
             return;
         }
-        void forward(req, res, target, loginId, identityUrl);
+        void forward(req, res, target, { loginId, identityUrl });
     });
     const endpoint = grant?.accessToken ? await server.start() : undefined;
     const ai = endpoint && targets.has("/ai") ? endpoint.url + "/ai" : undefined;
@@ -85,12 +91,11 @@ export async function startCodexMcpRelay(
     };
 }
 
-async function forward(
+export async function forward(
     req: IncomingMessage,
     res: ServerResponse,
     target: Target,
-    loginId: string | undefined,
-    identityUrl: string,
+    pin: RelayPin | undefined,
 ): Promise<void> {
     const controller = new AbortController();
     res.once("close", () => controller.abort());
@@ -122,8 +127,7 @@ async function forward(
                 signal: controller.signal,
                 redirect: "manual",
             },
-            loginId,
-            identityUrl,
+            pin,
         );
         for (const name of [
             "content-type",
@@ -155,12 +159,12 @@ async function forward(
 async function authenticatedRequest(
     url: string,
     options: RequestInit,
-    loginId: string | undefined,
-    identityUrl: string,
+    pin: RelayPin | undefined,
 ): Promise<Response> {
     const current = async (force = false) => {
         const grant = await resolveSufficitMcpGrant(force);
-        return grant?.loginId === loginId && currentSufficitIdentityMcpUrl() === identityUrl
+        if (!pin) return grant?.accessToken;
+        return grant?.loginId === pin.loginId && currentSufficitIdentityMcpUrl() === pin.identityUrl
             ? grant?.accessToken
             : undefined;
     };

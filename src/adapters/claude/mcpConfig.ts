@@ -16,15 +16,24 @@ import {
     currentSufficitIdentityMcpUrl,
     currentSufficitMcpToken,
     isAutomaticSufficitMcpName,
+    buildSufficitMcpServer,
     shouldRestartSufficitMcp,
     type GuardrailOrigin,
 } from "../sufficitMcp";
+import {
+    currentSufficitRelayUrl,
+    registerSufficitMcpRoute,
+    relayedServer,
+    type SufficitMcpRoute,
+} from "../sufficitRelay";
 
 export interface ClaudeMcpConfigResult {
     path?: string;
     guardrailSessionId?: string;
     guardrailToken?: string;
     identityUrl?: string;
+    /** Set when the Sufficit MCPs go through the extension relay (no token in the config). */
+    relay?: { url: string; route: SufficitMcpRoute };
 }
 
 export function buildClaudeMcpConfig(
@@ -44,13 +53,16 @@ export function buildClaudeMcpConfig(
     const local = buildLocalMcpServer(sessionId);
     if (local) servers[LOCAL_MCP_SERVER] = local;
     const token = currentSufficitMcpToken();
-    const automatic = buildAutomaticSufficitMcpServers(
-        token,
-        sessionId,
-        "vscode-claude",
-        origin,
-        permission,
-    );
+    const relayUrl = currentSufficitRelayUrl();
+    const route = token
+        ? registerSufficitMcpRoute(sessionId, "vscode-claude", origin, permission)
+        : undefined;
+    const automatic: Record<string, unknown> = route
+        ? {
+              ...(route.ai ? { [SUFFICIT_MCP_SERVER]: relayedServer(route.ai) } : {}),
+              [SUFFICIT_IDENTITY_MCP_SERVER]: relayedServer(route.identity),
+          }
+        : buildAutomaticSufficitMcpServers(token, sessionId, "vscode-claude", origin, permission);
     Object.assign(servers, automatic);
     if (config.playwright && !servers.playwright) {
         servers.playwright = {
@@ -58,7 +70,10 @@ export function buildClaudeMcpConfig(
             args: ["-y", "@playwright/mcp@latest", "--browser", "chromium"],
         };
     }
-    if (Object.keys(servers).length === 0) return {};
+    if (Object.keys(servers).length === 0) {
+        route?.dispose();
+        return {};
+    }
     try {
         const dir = path.join(os.homedir(), ".symposium");
         fs.mkdirSync(dir, { recursive: true });
@@ -68,12 +83,16 @@ export function buildClaudeMcpConfig(
         return {
             path: file,
             guardrailSessionId: automatic[SUFFICIT_MCP_SERVER] ? sessionId?.trim() : undefined,
-            guardrailToken: Object.keys(automatic).length ? (token ?? undefined) : undefined,
-            identityUrl: automatic[SUFFICIT_IDENTITY_MCP_SERVER]
-                ? currentSufficitIdentityMcpUrl()
-                : undefined,
+            guardrailToken:
+                !route && Object.keys(automatic).length ? (token ?? undefined) : undefined,
+            identityUrl:
+                !route && automatic[SUFFICIT_IDENTITY_MCP_SERVER]
+                    ? currentSufficitIdentityMcpUrl()
+                    : undefined,
+            relay: route && relayUrl ? { url: relayUrl, route } : undefined,
         };
     } catch (error) {
+        route?.dispose();
         config.log?.(`[claude] mcp config write failed: ${error}`);
         return {};
     }
@@ -95,8 +114,20 @@ export function shouldRestartClaudeMcp(
     sessionId: string | undefined,
     origin: GuardrailOrigin | undefined,
     permission: string | undefined,
-    spawned: Pick<ClaudeMcpConfigResult, "guardrailSessionId" | "guardrailToken" | "identityUrl">,
+    spawned: Pick<
+        ClaudeMcpConfigResult,
+        "guardrailSessionId" | "guardrailToken" | "identityUrl" | "relay"
+    >,
 ): boolean {
+    if (spawned.relay) {
+        // The relay resolves the current token and issuer per request: a refresh
+        // never restarts the CLI. Only logout, a relay restart or a conversation
+        // id change does.
+        const token = currentSufficitMcpToken();
+        if (!token || currentSufficitRelayUrl() !== spawned.relay.url) return true;
+        const ready = buildSufficitMcpServer(token, sessionId, "vscode-claude", origin, permission);
+        return ready ? spawned.guardrailSessionId !== sessionId?.trim() : !!spawned.guardrailSessionId;
+    }
     return shouldRestartSufficitMcp(
         currentSufficitMcpToken(),
         sessionId,

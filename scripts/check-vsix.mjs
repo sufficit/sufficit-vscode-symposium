@@ -151,7 +151,11 @@ const budgets = new Map([
     // 945 KiB host budget; archive cap unchanged.
     // Per-command delegated access for Genius and the Codex MCP relay bring
     // the host to 971969 bytes (949.19 KiB). The archive cap stays at 1 MiB.
-    ["extension/out/extension.js", 950 * 1024],
+    // Claude reaching the Sufficit MCPs through the shared loopback relay (current
+    // Identity token per request, 401 refresh-and-retry, per-session routes)
+    // measures 973888 bytes (951.06 KiB). Keep a bounded 952 KiB host budget;
+    // archive cap unchanged.
+    ["extension/out/extension.js", 952 * 1024],
     // Updating completed Codex searches in place brings the webview to 340119 bytes.
     // The session trouble panel (sessionHealth*, EN/pt-BR strings) brought it to
     // 347697 bytes. Since 2026-12-04 the bundle also drops whitespace

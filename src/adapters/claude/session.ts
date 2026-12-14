@@ -89,6 +89,8 @@ export class ClaudeSession extends EventEmitter implements AgentSession {
      * Playwright tools, giving Claude assisted browser navigation.
      */
     private buildMcpConfig(): string | undefined {
+        // The previous child's relay route dies with it; the respawn gets a new one.
+        this.spawnedMcp.relay?.route.dispose();
         const result = buildClaudeMcpConfig(
             this.config,
             this.options.guardrailSessionId || this.sessionId,
@@ -389,6 +391,7 @@ export class ClaudeSession extends EventEmitter implements AgentSession {
     dispose(): void {
         this.disposed = true;
         this.child?.kill();
+        this.spawnedMcp.relay?.route.dispose();
         if (!this.child) {
             this.coordination.release();
         }
