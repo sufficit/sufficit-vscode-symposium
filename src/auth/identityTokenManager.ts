@@ -1,3 +1,4 @@
+import { IdentityRefreshTimer } from "./identityRefreshTimer";
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { SharedIdentityTokenStore, sharedIdentityTokenStore } from "./tokenStore";
@@ -40,7 +41,7 @@ interface IdentityTokenManagerOptions {
 /** Owns token persistence, scope migration, proactive refresh and logout. */
 export class IdentityTokenManager {
     private secretStoragePersists: boolean | undefined;
-    private refreshTimer?: ReturnType<typeof setTimeout>;
+    private readonly refreshTimer: IdentityRefreshTimer;
     private refreshInFlight?: Promise<StoredTokens | undefined>;
     private expiredNoticeShown = false;
     private lastOutcome?: IdentityRefreshOutcome;
@@ -50,6 +51,7 @@ export class IdentityTokenManager {
     private readonly sharedSession?: SharedIdentitySession;
 
     constructor(private readonly options: IdentityTokenManagerOptions) {
+        this.refreshTimer = new IdentityRefreshTimer(() => this.getAccessToken(true), options.log);
         this.useSharedTokenStore = vscode.env.uiKind === vscode.UIKind.Web;
         this.sharedStore = sharedIdentityTokenStore(options.context);
         if (this.useSharedTokenStore) {
@@ -64,7 +66,7 @@ export class IdentityTokenManager {
     async startAutoRefresh(): Promise<void> {
         const tokens = await this.readTokens();
         if (tokens && this.hasCurrentScopes(tokens)) {
-            this.scheduleRefresh(tokens.expiresAtMs);
+            this.refreshTimer.schedule(tokens.expiresAtMs);
         }
         if (this.useSharedTokenStore) {
             this.startSharedStoreWatcher();
@@ -72,9 +74,7 @@ export class IdentityTokenManager {
     }
 
     dispose(): void {
-        if (this.refreshTimer) {
-            clearTimeout(this.refreshTimer);
-        }
+        this.refreshTimer.dispose();
         this.sharedSession?.dispose();
     }
 
@@ -92,7 +92,7 @@ export class IdentityTokenManager {
         const tokens: StoredTokens = {
             loginId: previous ? previous.loginId : randomUUID(),
             accessToken: response.access_token ?? "",
-            refreshToken: response.refresh_token,
+            refreshToken: response.refresh_token ?? previous?.refreshToken,
             idToken: response.id_token,
             // A refresh response may omit an unchanged scope.
             scope: response.scope?.trim() || fallbackScope,
@@ -151,26 +151,25 @@ export class IdentityTokenManager {
             latest && this.hasCurrentScopes(latest) ? latest : undefined,
             forceRefresh,
         );
+        const outcome = this.lastOutcome;
+        const sameGrant = sameStoredTokenVersion(tokens, latest);
+        // Expiry during a temporary outage does not invalidate a renewal grant.
+        if (
+            outcome?.result === "transient" &&
+            sameGrant &&
+            latest?.refreshToken &&
+            this.hasCurrentScopes(latest)
+        ) {
+            this.refreshTimer.retry();
+            return fallback ? { accessToken: fallback, loginId: latest.loginId } : null;
+        }
         if (fallback) {
             return { accessToken: fallback, loginId: latest?.loginId };
         }
-        // Never reuse a rejected token, even if it has not expired.
-        if (
-            forceRefresh &&
-            latest &&
-            this.hasCurrentScopes(latest) &&
-            Date.now() < latest.expiresAtMs
-        ) {
-            // Identity revokes all tokens on grant changes: end the session, no fake "signed in".
-            const outcome = this.lastOutcome;
-            const definitive =
-                outcome?.result === "rejected" || outcome?.result === "no-refresh-token";
-            if (outcome && definitive && sameStoredTokenVersion(tokens, latest)) {
-                outcome.sessionEnded = true;
-                this.options.log(`[auth] session ended after definitive refresh ${outcome.result}`);
-                await this.clearExpiredSession(tokens);
-            }
-            return null;
+        if (!sameGrant) return null;
+        if (outcome?.result === "rejected" || outcome?.result === "no-refresh-token") {
+            outcome.sessionEnded = true;
+            this.options.log(`[auth] session ended after definitive refresh ${outcome.result}`);
         }
         await this.clearExpiredSession(tokens);
         return null;
@@ -183,18 +182,6 @@ export class IdentityTokenManager {
 
     async logout(): Promise<void> {
         await this.clearStoredSession();
-    }
-
-    private scheduleRefresh(expiresAtMs: number): void {
-        if (this.refreshTimer) {
-            clearTimeout(this.refreshTimer);
-        }
-        this.refreshTimer = setTimeout(
-            () => {
-                void this.getAccessToken(true);
-            },
-            Math.max(10_000, expiresAtMs - Date.now() - 300_000),
-        );
     }
 
     private hasCurrentScopes(tokens: StoredTokens): boolean {
@@ -226,7 +213,7 @@ export class IdentityTokenManager {
             await this.sharedSession!.write(payload, sharedLockHeld);
             this.secretStoragePersists = false;
             this.scopeUpgradeNoticeShown = false;
-            this.scheduleRefresh(tokens.expiresAtMs);
+            this.refreshTimer.schedule(tokens.expiresAtMs);
             return;
         }
         await this.options.context.secrets.store(SECRET_KEY, payload);
@@ -252,7 +239,7 @@ export class IdentityTokenManager {
             }
             await this.options.context.globalState.update(FALLBACK_KEY, payload);
         }
-        this.scheduleRefresh(tokens.expiresAtMs);
+        this.refreshTimer.schedule(tokens.expiresAtMs);
     }
 
     private async refreshOnce(forceRefresh: boolean): Promise<StoredTokens | undefined> {
@@ -273,8 +260,11 @@ export class IdentityTokenManager {
                         }
                         return this.refreshCurrent(current, forceRefresh);
                     });
-                } catch (error) {
-                    this.options.log(`[auth] shared refresh coordination failed: ${error}`);
+                } catch {
+                    this.record({
+                        result: "transient",
+                        detail: "shared refresh coordination failed",
+                    });
                     return undefined;
                 }
             }
@@ -359,6 +349,7 @@ export class IdentityTokenManager {
                 /* best-effort legacy cleanup */
             }
         }
+        this.refreshTimer.stop();
         await this.options.context.secrets.delete(SECRET_KEY);
         await this.options.context.globalState.update(FALLBACK_KEY, undefined);
         await this.options.context.globalState.update(PROFILE_KEY, undefined);
@@ -389,10 +380,9 @@ export class IdentityTokenManager {
     private startSharedStoreWatcher(): void {
         this.sharedSession!.watch((tokens) => {
             if (tokens && this.hasCurrentScopes(tokens)) {
-                this.scheduleRefresh(tokens.expiresAtMs);
-            } else if (this.refreshTimer) {
-                clearTimeout(this.refreshTimer);
-                this.refreshTimer = undefined;
+                this.refreshTimer.schedule(tokens.expiresAtMs);
+            } else {
+                this.refreshTimer.stop();
             }
             this.options.onSessionChanged();
         });

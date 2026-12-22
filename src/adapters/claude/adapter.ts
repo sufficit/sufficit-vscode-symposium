@@ -119,7 +119,19 @@ export class ClaudeAdapter implements AgentAdapter {
             } else {
                 headers["authorization"] = `Bearer ${bearer}`;
             }
-            const res = await fetch(`${baseUrl}/v1/models`, { headers });
+            const request = () => fetch(`${baseUrl}/v1/models`, { headers: { ...headers } });
+            let res = await request();
+            // Only a first-party OAuth rejection warrants one renewal. A custom
+            // endpoint must never trigger rotation of the CLI login.
+            if (res.status === 401 && bearer && baseUrl === "https://api.anthropic.com") {
+                await res.body?.cancel();
+                const latest = await claudeOAuthToken();
+                const renewed = latest === bearer ? await claudeOAuthToken(true) : latest;
+                if (renewed && renewed !== bearer) {
+                    headers["authorization"] = `Bearer ${renewed}`;
+                    res = await request();
+                }
+            }
             if (!res.ok) {
                 throw new Error(`HTTP ${res.status}`);
             }

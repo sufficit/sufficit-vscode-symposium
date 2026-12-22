@@ -55,6 +55,7 @@ export function postRefreshTokenGrant(
     clientId: string,
 ): Promise<Response> {
     return fetch(tokenEndpoint, {
+        signal: AbortSignal.timeout(10_000),
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({

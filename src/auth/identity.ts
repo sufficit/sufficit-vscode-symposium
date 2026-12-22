@@ -88,7 +88,7 @@ export class SufficitAuth {
 
     private async discovery(): Promise<Discovery> {
         const url = `${this.issuer()}/.well-known/openid-configuration`;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
         if (!res.ok) {
             throw new Error(`discovery failed: ${res.status} (${url})`);
         }
@@ -315,9 +315,8 @@ export class SufficitAuth {
     }
 
     /**
-     * Valid access token, auto-refreshing when expired. Returns null when not
-     * logged in or when the refresh fails — in which case the dead session is
-     * cleared and the user is notified once, so callers never send a dead token.
+     * Refresh on demand. An expired bearer is never returned. A temporary
+     * outage preserves the renewal grant for another attempt.
      */
     async getAccessToken(forceRefresh = false): Promise<string | null> {
         return this.tokens.getAccessToken(forceRefresh);
